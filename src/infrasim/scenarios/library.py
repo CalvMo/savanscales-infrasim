@@ -6,6 +6,7 @@ from ..domain.models import (CapacityPolicy, Component, ComponentKind as K, Dema
                              RetryPolicy, TopologyDefinition)
 from ..faults.models import FaultGenerator, FaultSpec, FaultType
 from ..mitigations.models import MitigationSpec, MitigationType
+from ..slo.models import SLO, SLIKind
 from .models import ScenarioDefinition
 
 
@@ -71,6 +72,13 @@ def _scenario(name: str, description: str, faults: list[FaultSpec], seed: int = 
 F, T = FaultSpec, FaultType
 
 
+def standard_slos() -> list[SLO]:
+    """Typical targets for the enterprise estate: ordering availability + latency, payments availability."""
+    return [SLO(id="ordering-availability", service="svc-ordering", objective_pct=99.0),
+            SLO(id="ordering-latency", service="svc-ordering", sli=SLIKind.LATENCY, objective_pct=95.0, threshold_ms=1000),
+            SLO(id="payments-availability", service="svc-payments", objective_pct=99.5)]
+
+
 def builtin_scenarios() -> dict[str, ScenarioDefinition]:
     s = [
         _scenario("baseline", "No faults: normal diurnal operation of the enterprise estate.", [], duration_s=3600),
@@ -99,12 +107,12 @@ def builtin_scenarios() -> dict[str, ScenarioDefinition]:
         _scenario("flash-crowd-overload",
                   "Traffic triples (x3.5) with no autoscaling: tiers saturate, the database crashes under overload, "
                   "restarts into the same load and crash-loops until the surge ends.",
-                  [], demand_surges=[DemandSurge(start_s=1200, end_s=3600, multiplier=3.5, ramp_s=600)]),
+                  [], demand_surges=[DemandSurge(start_s=1200, end_s=3600, multiplier=3.5, ramp_s=600)], slos=standard_slos()),
         _scenario("flash-crowd-autoscaled",
                   "The flash-crowd traffic surge, but every tier autoscales: a replica is added when load stays above 75 % "
                   "(2 min provisioning lag, 2 min cooldown) and removed again after the surge. "
                   "Compare against `flash-crowd-overload`.",
-                  [], demand_surges=[DemandSurge(start_s=1200, end_s=3600, multiplier=3.5, ramp_s=600)],
+                  [], demand_surges=[DemandSurge(start_s=1200, end_s=3600, multiplier=3.5, ramp_s=600)], slos=standard_slos(),
                   autoscaling=[AutoscalePolicy(id="tier", kinds=[K.SERVER, K.APPLICATION, K.DATABASE, K.NETWORK_DEVICE, K.STORAGE], scale_out_above=75,
                                                scale_in_below=35, out_for_s=60, step=1, max_scale=6, provision_s=120,
                                                cooldown_s=120, in_for_s=900)]),
@@ -113,13 +121,14 @@ def builtin_scenarios() -> dict[str, ScenarioDefinition]:
                   "after the fault is gone (metastable failure) until a circuit breaker disables retries at 75 min.",
                   [F(id="trigger", type=T.DEGRADATION, target="db-primary", start_s=900, end_s=2100, severity=0.8, recovery_s=300)],
                   topology=enterprise_topology(db_primary_capacity_rps=1000),
-                  retry_policy=RetryPolicy(max_retries=3, disable_at_s=4500), capacity_policy=CapacityPolicy(crash_ratio=None)),
+                  retry_policy=RetryPolicy(max_retries=3, disable_at_s=4500), capacity_policy=CapacityPolicy(crash_ratio=None),
+                  slos=standard_slos()),
         _scenario("retry-storm-mitigated",
                   "The retry-storm incident, but operators react: at 45 min the database is scaled out x2.2 (5 min to "
                   "provision), which ends the storm far earlier. Compare against `retry-storm`.",
                   [F(id="trigger", type=T.DEGRADATION, target="db-primary", start_s=900, end_s=2100, severity=0.8, recovery_s=300)],
                   topology=enterprise_topology(db_primary_capacity_rps=1000),
-                  retry_policy=RetryPolicy(max_retries=3), capacity_policy=CapacityPolicy(crash_ratio=None),
+                  retry_policy=RetryPolicy(max_retries=3), capacity_policy=CapacityPolicy(crash_ratio=None), slos=standard_slos(),
                   mitigations=[MitigationSpec(id="scale-db", type=MitigationType.SCALE_OUT, at_s=2700, target="db-primary",
                                               value=2.2, delay_s=300)]),
         _scenario("random-failures",

@@ -31,6 +31,7 @@ class EventType(StrEnum):
     SERVICE_RESTORED = "service_restored"
     MITIGATION_APPLIED = "mitigation_applied"
     AUTOSCALE = "autoscale"
+    SLO = "slo"
 
 
 class Event(BaseModel):

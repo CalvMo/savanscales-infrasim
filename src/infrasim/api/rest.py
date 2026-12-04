@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, ValidationError
 from ..mitigations.models import MitigationSpec, MitigationType
 
 from ..report import build_report
+from ..slo.evaluate import evaluate_run
 from ..schedules import ReportSchedule, ScheduleError
 from ..comparison import ComparisonError, compare_runs, metric_overlay
 from ..domain.impact import simulate_failure
@@ -407,6 +408,27 @@ def download_report(report_id: int, st: S):
         raise HTTPException(404, "report not found")
     media = {"html": "text/html; charset=utf-8", "md": "text/markdown; charset=utf-8", "pdf": "application/pdf"}[r.fmt]
     return Response(r.content, media_type=media, headers={"Content-Disposition": f'attachment; filename="{r.filename}"'})
+
+
+def _slo_json(tracker, series: bool) -> dict:
+    out: dict = {"slos": [s.as_dict() for s in tracker.statuses()]}
+    if series:
+        out["series"] = {sid: {"ts": [t for t, _ in pts], "remaining_pct": [r for _, r in pts]} for sid, pts in tracker.series.items()}
+    return out
+
+
+@router.get("/slos")
+def slos(st: S, series: bool = False):
+    """Error-budget status of the active simulation's SLOs (series=true adds the burn-down history)."""
+    return _slo_json(st.engine.slo, series)
+
+
+@router.get("/runs/{run_id}/slos")
+def run_slos(run_id: int, st: S, series: bool = False):
+    r = st.repo.get_run(run_id)
+    if r is None:
+        raise HTTPException(404, "run not found")
+    return _slo_json(evaluate_run(st.repo, r), series)
 
 
 @router.get("/runs/{run_id}")

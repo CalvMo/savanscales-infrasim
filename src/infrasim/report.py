@@ -6,6 +6,7 @@ from html import escape
 
 from .comparison import ComparisonError, RunComparison, compare_runs, metric_overlay
 from .persistence.db import Repository, RunRow
+from .slo.evaluate import slo_table
 from .viz import compare as cmpfig
 
 FORMATS = ("html", "md", "pdf")
@@ -67,7 +68,15 @@ def _fmt(d) -> dict[str, str]:
             "d_lost": f"{d.d_lost_requests:+,.0f}"}
 
 
-def render_markdown(cmp: RunComparison, generated: str) -> str:
+def _slo_cells(r: dict) -> list[str]:
+    return [f"#{r['run_id']}", r["id"], r["service"], f"{r['sli']} >= {r['objective_pct']:g}%", f"{r['sli_pct']:.2f}%",
+            f"{r['consumed_pct']:.0f}%", r["state"]]
+
+
+SLO_HEAD = ["Run", "SLO", "Service", "Objective", "Measured", "Budget used", "State"]
+
+
+def render_markdown(cmp: RunComparison, generated: str, slo: list[dict] | None = None) -> str:
     L = ["# InfraSim comparison report", "", f"Generated {generated} · reference run: #{cmp.reference.id}", "", "## Findings", ""]
     L += [f"- {f}" for f in findings(cmp)]
     L += ["", "## Runs", "", "| Run | Scenario | Seed | Sim min | Checksum | Configuration |", "|---|---|---|---|---|---|"]
@@ -83,6 +92,9 @@ def render_markdown(cmp: RunComparison, generated: str) -> str:
     for d in cmp.services:
         f = _fmt(d)
         L.append(f"| {d.service_id} | #{d.run_id} | {f['avail']} | {f['d_avail']} | {f['down']} | {f['d_down']} | {f['peak']} | {f['lost']} | {f['d_lost']} |")
+    if slo:
+        L += ["", "## SLO compliance", "", "| " + " | ".join(SLO_HEAD) + " |", "|" + "---|" * len(SLO_HEAD)]
+        L += ["| " + " | ".join(_slo_cells(r)) + " |" for r in slo]
     return "\n".join(L) + "\n"
 
 
@@ -99,7 +111,7 @@ def _table(head: list[str], rows: list[list[str]]) -> str:
     return f"<table><tr>{th}</tr>{body}</table>"
 
 
-def render_html(cmp: RunComparison, generated: str, overlays: list[str], offline: bool) -> str:
+def render_html(cmp: RunComparison, generated: str, overlays: list[str], offline: bool, slo: list[dict] | None = None) -> str:
     ref = cmp.reference
     runs = _table(["Run", "Scenario", "Seed", "Sim min", "Checksum", "Configuration"],
                   [[f"#{r.id}{' (ref)' if r.id == ref.id else ''}", escape(r.scenario_name), str(r.seed), f"{r.sim_time / 60:.0f}",
@@ -122,12 +134,17 @@ def render_html(cmp: RunComparison, generated: str, overlays: list[str], offline
         charts += f"<div><h2>{title}</h2>{fig.to_html(full_html=False, include_plotlyjs=js)}</div>"
         first = False
     charts += "".join(overlays)
+    slo_html = ""
+    if slo:
+        rows = [[escape(c) if i != 6 else f'<span class="{"bad" if c != "ok" else "good"}">{escape(c)}</span>'
+                 for i, c in enumerate(_slo_cells(r))] for r in slo]
+        slo_html = f"<h2>SLO compliance</h2>{_table(SLO_HEAD, rows)}"
     findings_html = "".join(f"<li>{escape(f)}</li>" for f in findings(cmp))
     return (f"<!DOCTYPE html><html><head><meta charset='utf-8'><title>InfraSim comparison report</title><style>{_CSS}</style></head><body>"
             f"<h1>InfraSim comparison report</h1><p class='mut'>Generated {generated} · reference run #{ref.id}</p>"
             f"<h2>Findings</h2><ul>{findings_html}</ul><h2>Runs</h2>{runs}"
             f"<h2>Headline</h2>{_table(['Run', *HEADLINES], head_rows)}<div class='grid'>{charts}</div>"
-            f"<h2>Per-service impact</h2>"
+            f"{slo_html}<h2>Per-service impact</h2>"
             f"{_table(['Service', 'Run', 'Avail.', 'Δ pts', 'Down (min)', 'Δ min', 'Peak ms', 'Lost req', 'Δ lost'], svc_rows)}"
             "</body></html>")
 
@@ -140,7 +157,7 @@ def build_report(repo: Repository, run_ids: list[int], fmt: str = "html", compon
     cmp = compare_runs(repo, run_ids)
     generated = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     if fmt == "md":
-        return render_markdown(cmp, generated), "text/markdown"
+        return render_markdown(cmp, generated, slo_table(repo, cmp.runs)), "text/markdown"
     comps = cmp.component_ids()
     component = component if component in comps else next((s for s in cmp.service_ids() if s in comps), comps[0])
     series = metric_overlay(repo, cmp, component, metric)
@@ -149,6 +166,7 @@ def build_report(repo: Repository, run_ids: list[int], fmt: str = "html", compon
         rows = [[d.service_id, f"#{d.run_id}", *(f[k] for k in ("avail", "d_avail", "down", "d_down", "peak", "lost", "d_lost"))]
                 for d in cmp.services for f in [_fmt(d)]]
         return render_pdf(cmp, generated, series, component, metric, findings(cmp),
-                          {r.id: "; ".join(describe_config(r)) for r in cmp.runs}, {r.id: headline(cmp, r) for r in cmp.runs}, rows), "application/pdf"
+                          {r.id: "; ".join(describe_config(r)) for r in cmp.runs}, {r.id: headline(cmp, r) for r in cmp.runs}, rows,
+                          [_slo_cells(r) for r in slo_table(repo, cmp.runs)]), "application/pdf"
     overlay = f"<div><h2>{escape(component)} · {escape(metric)}</h2>{cmpfig.overlay_figure(cmp, series, component, metric).to_html(full_html=False, include_plotlyjs=False)}</div>"
-    return render_html(cmp, generated, [overlay], offline), "text/html"
+    return render_html(cmp, generated, [overlay], offline, slo_table(repo, cmp.runs)), "text/html"

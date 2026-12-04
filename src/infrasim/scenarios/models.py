@@ -4,9 +4,10 @@ from __future__ import annotations
 from pydantic import BaseModel, Field, model_validator
 
 from ..autoscaling.models import AutoscalePolicy
-from ..domain.models import CapacityPolicy, DemandSurge, RetryPolicy, TopologyDefinition
+from ..domain.models import CapacityPolicy, ComponentKind, DemandSurge, RetryPolicy, TopologyDefinition
 from ..faults.models import FaultGenerator, FaultSpec
 from ..mitigations.models import MitigationSpec
+from ..slo.models import SLO
 
 
 class ScenarioDefinition(BaseModel):
@@ -25,6 +26,7 @@ class ScenarioDefinition(BaseModel):
     capacity_policy: CapacityPolicy = Field(default_factory=CapacityPolicy)
     mitigations: list[MitigationSpec] = Field(default_factory=list)
     autoscaling: list[AutoscalePolicy] = Field(default_factory=list)
+    slos: list[SLO] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _check(self) -> "ScenarioDefinition":
@@ -46,6 +48,12 @@ class ScenarioDefinition(BaseModel):
             missing = [t for t in a.targets if t not in ids]
             if missing:
                 raise ValueError(f"autoscaling policy {a.id} targets unknown component {missing[0]}")
+        kinds = {c.id: c.kind for c in self.topology.components}
+        for s in self.slos:
+            if kinds.get(s.service) is not ComponentKind.BUSINESS_SERVICE:
+                raise ValueError(f"SLO {s.id} must target a business service, got '{s.service}'")
+        if len({s.id for s in self.slos}) != len(self.slos):
+            raise ValueError("duplicate SLO ids")
         if len({a.id for a in self.autoscaling}) != len(self.autoscaling):
             raise ValueError("duplicate autoscaling policy ids")
         if len({m.id for m in self.mitigations}) != len(self.mitigations):

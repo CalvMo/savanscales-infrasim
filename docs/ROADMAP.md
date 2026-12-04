@@ -16,6 +16,7 @@ Each milestone shipped with tests and doc updates.
 9. **M9 – Rule-triggered autoscaling** ✔ threshold policies with lag, cooldown, hysteresis; regenerated on replay. `tests/test_autoscaling.py`
 10. **M10 – Comparison report export** ✔ shareable HTML (charts) / Markdown / PDF report of 2-6 runs: findings, config levers, headline and per-service deltas. `tests/test_report.py`
 11. **M11 – Scheduled report generation** ✔ interval schedules run scenarios headless in a background thread, store html/md/pdf reports with retention; REST, dashboard panel, `infrasim run-schedules`. `tests/test_schedules.py`
+12. **M12 – SLO tracking** ✔ per-service availability/latency/error SLOs, error budgets, burn-rate alerts as events, burn-down chart, saved-run re-evaluation, report section. `tests/test_slo.py`
 
 Possible next steps: scheduled/predictive scaling, per-dependency retry settings, correlated
 failures (shared power/rack domains).

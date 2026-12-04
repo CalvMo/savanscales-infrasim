@@ -1,0 +1,8 @@
+{% if not statuses %}<span class="mut">No SLOs in this scenario. Add <code>slos</code> to the scenario JSON.</span>{% else %}
+<table><tr><th>SLO</th><th>Target</th><th>SLI</th><th>Budget used</th><th>Burn</th><th></th></tr>
+{% for s in statuses %}{% set pct = [s.consumed_pct, 100]|min %}
+<tr><td title="{{ s.service }} · {{ s.sli }}">{{ s.id }}</td><td>{{ '%g'|format(s.objective_pct) }}%</td><td>{{ '%.2f'|format(s.sli_pct) }}%</td>
+<td style="min-width:110px"><div style="background:var(--line);border-radius:4px;height:8px"><div style="width:{{ '%.0f'|format(pct) }}%;height:8px;border-radius:4px;background:{{ 'var(--bad)' if s.consumed_pct>=100 else 'var(--warn)' if s.consumed_pct>=50 else 'var(--ok)' }}"></div></div>
+<span class="mut">{{ '%.0f'|format(s.consumed_pct) }}%</span></td>
+<td>{{ '%.1f'|format(s.burn_rate) }}x</td>
+<td><span class="pill {{ 'down' if s.state=='exhausted' else 'degraded' if s.state=='burning' else 'healthy' }}">{{ s.state }}</span></td></tr>{% endfor %}</table>{% endif %}

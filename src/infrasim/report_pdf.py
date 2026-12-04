@@ -80,7 +80,8 @@ def _table(head: list[str], rows: list[list[str]], widths=None) -> Table:
 
 
 def render_pdf(cmp: RunComparison, generated: str, series: dict, component: str, metric: str,
-               findings: list[str], configs: dict[int, str], heads: dict[int, dict[str, float]], fmt_rows: list[list[str]]) -> bytes:
+               findings: list[str], configs: dict[int, str], heads: dict[int, dict[str, float]], fmt_rows: list[list[str]],
+               slo_rows: list[list[str]] | None = None) -> bytes:
     ss = getSampleStyleSheet()
     buf = BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=landscape(A4), leftMargin=15 * mm, rightMargin=15 * mm, topMargin=14 * mm, bottomMargin=14 * mm,
@@ -102,6 +103,9 @@ def render_pdf(cmp: RunComparison, generated: str, series: dict, component: str,
     for chart in (_bars(cmp, "availability_pct", "Availability %"), _bars(cmp, "downtime_s", "Downtime (min)", 1 / 60),
                   _bars(cmp, "lost_requests", "Lost requests"), _overlay(cmp, series, component, metric)):
         story.append(KeepTogether([chart]))
+    if slo_rows:
+        story += [Paragraph("SLO compliance", ss["Heading2"]),
+                  _table(["Run", "SLO", "Service", "Objective", "Measured", "Budget used", "State"], slo_rows)]
     story += [Paragraph("Per-service impact", ss["Heading2"]),
               _table(["Service", "Run", "Avail.", "d pts", "Down (min)", "d min", "Peak ms", "Lost req", "d lost"], fmt_rows)]
     doc.build(story)

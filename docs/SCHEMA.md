@@ -75,3 +75,18 @@ A failing job records `last_error` and is retried at the next interval without a
 * `GET /api/reports[?schedule=name]`, `GET /api/reports/{id}/download`.
 * CLI: `infrasim run-schedules [--name N] [--out-dir DIR] [--db URL]`.
 
+## SLOs
+`ScenarioDefinition.slos` is a list of `SLO` objects (`id`, `service` = a business service, `sli`, `objective_pct`, `threshold_ms`,
+`window_s`, `burn_window_s`, `burn_alert`). SLIs: `availability` (good = 1 - impairment, the same basis as service availability),
+`latency` (a tick is good when `response_ms <= threshold_ms`), `errors` (good = 1 - error_pct/100). The error budget is
+`(100 - objective)%` of the window; `window_s` omitted means the whole run, otherwise a rolling window. Burn rate is the bad-time
+share over `burn_window_s` divided by the allowed share (1.0 = sustainable).
+
+During a run the engine emits `slo` events: budget 50 % (warning), 90 % (minor), exhausted (major), and burn-rate alert raised /
+cleared. Levels re-arm only after the budget falls 5 points below them. Because the tracker is part of the deterministic tick
+pipeline, SLO events are covered by the run checksum.
+
+* `GET /api/slos[?series=true]` live status of the active simulation (`state`: ok / burning / exhausted).
+* `GET /api/runs/{id}/slos[?series=true]` re-evaluates a saved run from its stored telemetry.
+* Comparison reports gain an "SLO compliance" table when the compared runs define SLOs.
+

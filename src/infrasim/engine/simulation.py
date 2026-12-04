@@ -26,6 +26,7 @@ from ..mitigations.manager import MitigationInstance, MitigationManager
 from ..autoscaling.scaler import Autoscaler
 from ..mitigations.models import AUTO_PREFIX, MitigationSpec
 from ..scenarios.models import ScenarioDefinition
+from ..slo.tracker import SLOTracker
 from ..telemetry.generator import Sample, TelemetryGenerator
 
 THRESHOLDS = {"cpu_pct": (90.0, "CPU"), "memory_pct": (90.0, "Memory"), "disk_pct": (90.0, "Disk")}
@@ -65,6 +66,7 @@ class SimulationEngine:
             self.log.subscribe(fn)
         self.faults = FaultManager(self.env, self.topology, self.log)
         self.mitigations = MitigationManager(self.env, self.topology, self.log, self.faults)
+        self.slo = SLOTracker(sc.slos, sc.tick_s, sc.duration_s, self.log)
         self.autoscaler = Autoscaler(sc.autoscaling, self.topology, self.mitigations, self.log)
         self.telemetry = TelemetryGenerator(self.topology, self.seed, sc.start_hour, sc.load_amplitude, sc.demand_surges)
         self.history: list[Tick] = []
@@ -169,6 +171,7 @@ class SimulationEngine:
         tick = Tick(t, samples, impact.root_causes)
         self.history.append(tick)
         self._detect_events(t, samples, impact)
+        self.slo.observe(t, samples)
         self.autoscaler.evaluate(t, samples)
         for fn in self.tick_listeners:
             fn(tick)

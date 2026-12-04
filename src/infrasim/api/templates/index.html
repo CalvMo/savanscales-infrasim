@@ -40,6 +40,10 @@ table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:4px 6px;
   <div hx-get="/ui/timeline" hx-trigger="load, every 3s" hx-swap="innerHTML"></div></section>
  <section class="card c5"><h2>Events</h2>
   <div hx-get="/ui/events" hx-trigger="load, every 2s" hx-swap="innerHTML"></div></section>
+ <section class="card c6"><h2>SLOs &amp; error budgets</h2>
+  <div hx-get="/ui/slos" hx-trigger="load, every 3s" hx-swap="innerHTML"></div></section>
+ <section class="card c6"><h2>Error budget remaining</h2>
+  <div hx-get="/ui/slo-chart" hx-trigger="load, every 3s" hx-swap="innerHTML"></div></section>
  <section class="card c12"><h2>Scenarios <span class="mut">(import / export JSON)</span></h2>
   <div hx-get="/ui/scenarios" hx-trigger="load" hx-swap="innerHTML"></div></section>
  <section class="card c12"><h2>Saved runs</h2>

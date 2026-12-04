@@ -20,6 +20,7 @@ from ..scenarios.io import MAX_BYTES, ScenarioImportError, import_scenario
 from ..telemetry.generator import Sample
 from ..viz import compare as cmpfig
 from ..viz import figures
+from ..viz.slo import budget_figure
 
 router = APIRouter()
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
@@ -119,6 +120,19 @@ def services(request: Request):
     latest = e.latest().samples
     return templates.TemplateResponse(request, "partials/services.html",
                                       {"request": request, "impacts": service_impacts(e), "latest": latest, "e": e})
+
+
+@router.get("/ui/slos", response_class=HTMLResponse)
+def slos(request: Request):
+    return templates.TemplateResponse(request, "partials/slos.html", {"request": request, "statuses": _st(request).engine.slo.statuses()})
+
+
+@router.get("/ui/slo-chart", response_class=HTMLResponse)
+def slo_chart(request: Request):
+    tr = _st(request).engine.slo
+    if not tr.slos:
+        return HTMLResponse('<span class="mut">No SLOs in this scenario.</span>')
+    return templates.TemplateResponse(request, "partials/plot.html", {"request": request, "div": "slochart", "fig": budget_figure(tr).to_json()})
 
 
 @router.get("/ui/events", response_class=HTMLResponse)

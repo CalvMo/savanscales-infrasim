@@ -11,7 +11,7 @@ python -m venv .venv
 .\.venv\Scripts\python -m pip install -e ".[dev]"
 .\.venv\Scripts\infrasim serve          # dashboard at http://127.0.0.1:8000
 .\.venv\Scripts\infrasim run db-primary-outage   # headless: events + service impact table
-.\.venv\Scripts\python -m pytest        # 132 tests
+.\.venv\Scripts\python -m pytest        # 144 tests
 ```
 
 ## Milestone status
@@ -29,8 +29,11 @@ python -m venv .venv
 | M9 | Rule-triggered autoscaling | done |
 | M10 | Comparison report export | done |
 | M11 | Scheduled report generation | done |
+| M12 | SLO tracking and error budgets | done |
 
 Export a comparison report: `infrasim report 1 2 3 [--format md|pdf] [--offline] [-o file]` (or the report links under the dashboard comparison).
+
+SLOs: add `slos` to a scenario (availability, latency or error-rate targets per business service); the dashboard shows budget used, burn rate and a burn-down chart, `GET /api/slos` returns them, and comparison reports include an SLO compliance table.
 
 Scheduled reports: add a schedule in the dashboard (or `POST /api/schedules`); the server runs its scenarios every N minutes and stores HTML/MD/PDF comparison reports. Without a server: `infrasim run-schedules [--name N] [--out-dir DIR]` (cron-friendly).
 

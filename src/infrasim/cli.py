@@ -26,7 +26,7 @@ def main(argv: list[str] | None = None) -> None:
     rp = sub.add_parser("report", help="write a comparison report for 2-6 saved runs (first id is the reference)")
     rp.add_argument("runs", type=int, nargs="+")
     rp.add_argument("-o", "--output", help="file to write (default: report.html or report.md)")
-    rp.add_argument("--format", choices=("html", "md"), default="html")
+    rp.add_argument("--format", choices=("html", "md", "pdf"), default="html")
     rp.add_argument("--component")
     rp.add_argument("--metric", default="response_ms")
     rp.add_argument("--offline", action="store_true", help="embed plotly.js so the HTML works without internet")
@@ -46,8 +46,12 @@ def main(argv: list[str] | None = None) -> None:
         except ComparisonError as exc:
             p.error(str(exc))
         out = a.output or f"report.{a.format}"
-        with open(out, "w", encoding="utf-8") as fh:
-            fh.write(content)
+        if isinstance(content, bytes):
+            with open(out, "wb") as fh:
+                fh.write(content)
+        else:
+            with open(out, "w", encoding="utf-8") as fh:
+                fh.write(content)
         print(f"wrote {out}")
     elif a.cmd == "export":
         from .persistence.db import Repository

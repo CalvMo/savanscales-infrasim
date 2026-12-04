@@ -46,7 +46,7 @@ targeting unknown components, caps files at 5 MB, and never executes anything fr
 
 ## Run comparison
 
-`GET /api/runs/compare/report?ids=1,2,3[&format=html|md&component=&metric=&offline=true]` downloads a report (HTML with Plotly charts, CDN-loaded unless `offline=true` embeds plotly.js; or Markdown tables). CLI: `infrasim report <run ids> [--format] [--offline] [-o file]`.
+`GET /api/runs/compare/report?ids=1,2,3[&format=html|md|pdf&component=&metric=&offline=true]` downloads a report (HTML with Plotly charts, CDN-loaded unless `offline=true` embeds plotly.js; Markdown tables, or a PDF with native charts). CLI: `infrasim report <run ids> [--format html|md|pdf] [--offline] [-o file]`.
 
 `GET /api/runs/compare?ids=1,2,3[&component=svc-ordering&metric=response_ms]` compares 2-6 saved runs; the first id
 is the reference. Returns per-service availability, downtime, degraded time, peak response and lost requests for each

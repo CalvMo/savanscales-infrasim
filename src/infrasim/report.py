@@ -8,7 +8,7 @@ from .comparison import ComparisonError, RunComparison, compare_runs, metric_ove
 from .persistence.db import Repository, RunRow
 from .viz import compare as cmpfig
 
-FORMATS = ("html", "md")
+FORMATS = ("html", "md", "pdf")
 HEADLINES = ("worst availability", "total downtime (min)", "lost requests")
 
 
@@ -133,8 +133,8 @@ def render_html(cmp: RunComparison, generated: str, overlays: list[str], offline
 
 
 def build_report(repo: Repository, run_ids: list[int], fmt: str = "html", component: str | None = None,
-                 metric: str = "response_ms", offline: bool = False) -> tuple[str, str]:
-    """Return (content, media_type). Runs are compared against the first id."""
+                 metric: str = "response_ms", offline: bool = False) -> tuple[str | bytes, str]:
+    """Return (content, media_type); pdf content is bytes. Runs are compared against the first id."""
     if fmt not in FORMATS:
         raise ComparisonError(f"format must be one of {', '.join(FORMATS)}")
     cmp = compare_runs(repo, run_ids)
@@ -144,5 +144,11 @@ def build_report(repo: Repository, run_ids: list[int], fmt: str = "html", compon
     comps = cmp.component_ids()
     component = component if component in comps else next((s for s in cmp.service_ids() if s in comps), comps[0])
     series = metric_overlay(repo, cmp, component, metric)
+    if fmt == "pdf":
+        from .report_pdf import render_pdf
+        rows = [[d.service_id, f"#{d.run_id}", *(f[k] for k in ("avail", "d_avail", "down", "d_down", "peak", "lost", "d_lost"))]
+                for d in cmp.services for f in [_fmt(d)]]
+        return render_pdf(cmp, generated, series, component, metric, findings(cmp),
+                          {r.id: "; ".join(describe_config(r)) for r in cmp.runs}, {r.id: headline(cmp, r) for r in cmp.runs}, rows), "application/pdf"
     overlay = f"<div><h2>{escape(component)} · {escape(metric)}</h2>{cmpfig.overlay_figure(cmp, series, component, metric).to_html(full_html=False, include_plotlyjs=False)}</div>"
     return render_html(cmp, generated, [overlay], offline), "text/html"

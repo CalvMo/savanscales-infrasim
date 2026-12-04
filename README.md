@@ -11,7 +11,7 @@ python -m venv .venv
 .\.venv\Scripts\python -m pip install -e ".[dev]"
 .\.venv\Scripts\infrasim serve          # dashboard at http://127.0.0.1:8000
 .\.venv\Scripts\infrasim run db-primary-outage   # headless: events + service impact table
-.\.venv\Scripts\python -m pytest        # 118 tests
+.\.venv\Scripts\python -m pytest        # 120 tests
 ```
 
 ## Milestone status
@@ -29,7 +29,7 @@ python -m venv .venv
 | M9 | Rule-triggered autoscaling | done |
 | M10 | Comparison report export | done |
 
-Export a comparison report: `infrasim report 1 2 3 [--format md] [--offline] [-o file]` (or the report links under the dashboard comparison).
+Export a comparison report: `infrasim report 1 2 3 [--format md|pdf] [--offline] [-o file]` (or the report links under the dashboard comparison).
 
 Share scenarios: `infrasim export compound-incident -o my.json`, then `infrasim import my.json` (or use the dashboard).
 

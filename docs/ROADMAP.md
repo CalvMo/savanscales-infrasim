@@ -14,7 +14,7 @@ Each milestone shipped with tests and doc updates.
 8. **M8 – Live mitigations** ✔ set_retries / scale_out / shed_load / restart, scripted or applied live, recorded for exact replay. `tests/test_mitigations.py`
 
 9. **M9 – Rule-triggered autoscaling** ✔ threshold policies with lag, cooldown, hysteresis; regenerated on replay. `tests/test_autoscaling.py`
-10. **M10 – Comparison report export** ✔ shareable HTML (charts) / Markdown report of 2-6 runs: findings, config levers, headline and per-service deltas. `tests/test_report.py`
+10. **M10 – Comparison report export** ✔ shareable HTML (charts) / Markdown / PDF report of 2-6 runs: findings, config levers, headline and per-service deltas. `tests/test_report.py`
 
 Possible next steps: scheduled/predictive scaling, per-dependency retry settings, correlated
 failures (shared power/rack domains).

@@ -36,6 +36,14 @@ class Baseline(BaseModel):
     latency_ms: float = Field(5, gt=0)
     throughput_rps: float = Field(200, ge=0)
     disk_growth_pct_per_day: float = Field(0.2, ge=0)
+    capacity_rps: float | None = Field(None, gt=0, description="Max sustainable request rate; defaults to headroom x throughput")
+
+
+# Default capacity as a multiple of baseline throughput (business services are pass-through: no capacity).
+CAPACITY_HEADROOM: dict[ComponentKind, float] = {
+    ComponentKind.SERVER: 2.5, ComponentKind.NETWORK_DEVICE: 3.0, ComponentKind.DATABASE: 2.2,
+    ComponentKind.STORAGE: 3.0, ComponentKind.APPLICATION: 2.5,
+}
 
 
 # Sensible per-kind defaults so topologies stay terse.
@@ -62,6 +70,9 @@ class Component(BaseModel):
             self.name = self.id
         if self.baseline is None:
             self.baseline = KIND_BASELINES[self.kind].model_copy()
+        if self.baseline.capacity_rps is None and self.kind in CAPACITY_HEADROOM:
+            self.baseline = self.baseline.model_copy(
+                update={"capacity_rps": self.baseline.throughput_rps * CAPACITY_HEADROOM[self.kind]})
         return self
 
 
@@ -96,3 +107,46 @@ class TopologyDefinition(BaseModel):
         if dupes:
             raise ValueError(f"duplicate component ids: {sorted(dupes)}")
         return v
+
+
+class DemandSurge(BaseModel):
+    """Temporary traffic multiplier (flash crowd, batch window, marketing event)."""
+
+    start_s: float = Field(ge=0)
+    end_s: float = Field(gt=0)
+    multiplier: float = Field(gt=0, le=20)
+    ramp_s: float = Field(0, ge=0)
+
+    @model_validator(mode="after")
+    def _order(self) -> "DemandSurge":
+        if self.end_s <= self.start_s:
+            raise ValueError("surge end_s must be after start_s")
+        return self
+
+    def factor(self, t: float) -> float:
+        if t < self.start_s or t >= self.end_s:
+            return 1.0
+        r = 1.0 if self.ramp_s == 0 else min(1.0, (t - self.start_s) / self.ramp_s)
+        return 1.0 + (self.multiplier - 1.0) * r
+
+
+class RetryPolicy(BaseModel):
+    """Client retry behaviour towards failing hard dependencies.
+
+    max_retries=0 disables retry amplification. `disable_at_s` models a mitigation
+    (circuit breaker / backoff rollout) that switches retries off at that time.
+    """
+
+    max_retries: int = Field(0, ge=0, le=10)
+    disable_at_s: float | None = Field(None, ge=0)
+
+    def retries_at(self, t: float) -> int:
+        return 0 if self.disable_at_s is not None and t >= self.disable_at_s else self.max_retries
+
+
+class CapacityPolicy(BaseModel):
+    """Overload behaviour: sustained utilisation above `crash_ratio` crashes a component."""
+
+    crash_ratio: float | None = Field(1.6, gt=1)
+    crash_ticks: int = Field(2, ge=1)
+    restart_s: float = Field(300, gt=0)

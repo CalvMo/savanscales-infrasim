@@ -1,8 +1,9 @@
 """Reference enterprise topology and built-in failure scenarios."""
 from __future__ import annotations
 
-from ..domain.models import Baseline, Component, ComponentKind as K, Dependency, DependencyKind, TopologyDefinition
-from ..faults.models import FaultSpec, FaultType
+from ..domain.models import (CapacityPolicy, Component, ComponentKind as K, DemandSurge, Dependency, DependencyKind,
+                             RetryPolicy, TopologyDefinition)
+from ..faults.models import FaultGenerator, FaultSpec, FaultType
 from .models import ScenarioDefinition
 
 
@@ -12,7 +13,7 @@ def _c(id: str, kind: K, name: str = "", **baseline) -> Component:
     return Component(id=id, kind=kind, name=name or id, baseline=b)
 
 
-def enterprise_topology() -> TopologyDefinition:
+def enterprise_topology(db_primary_capacity_rps: float | None = None) -> TopologyDefinition:
     comps = [
         _c("svc-ordering", K.BUSINESS_SERVICE, "Online Ordering"),
         _c("svc-payments", K.BUSINESS_SERVICE, "Payment Processing"),
@@ -25,7 +26,8 @@ def enterprise_topology() -> TopologyDefinition:
         _c("app-recs", K.APPLICATION, "Recommendations"),
         _c("web-1", K.SERVER), _c("web-2", K.SERVER), _c("web-3", K.SERVER),
         _c("api-1", K.SERVER), _c("api-2", K.SERVER),
-        _c("db-primary", K.DATABASE, "Orders DB (primary)"),
+        _c("db-primary", K.DATABASE, "Orders DB (primary)",
+           **({"capacity_rps": db_primary_capacity_rps} if db_primary_capacity_rps else {})),
         _c("db-replica", K.DATABASE, "Orders DB (replica)"),
         _c("san-1", K.STORAGE, "SAN Array"),
         _c("lb-1", K.NETWORK_DEVICE, "Load Balancer"),
@@ -58,9 +60,10 @@ def enterprise_topology() -> TopologyDefinition:
     return TopologyDefinition(components=comps, dependencies=deps)
 
 
-def _scenario(name: str, description: str, faults: list[FaultSpec], seed: int = 42, duration_s: float = 7200) -> ScenarioDefinition:
+def _scenario(name: str, description: str, faults: list[FaultSpec], seed: int = 42, duration_s: float = 7200,
+              topology: TopologyDefinition | None = None, **extra) -> ScenarioDefinition:
     return ScenarioDefinition(name=name, description=description, seed=seed, duration_s=duration_s,
-                              topology=enterprise_topology(), faults=faults)
+                              topology=topology or enterprise_topology(), faults=faults, **extra)
 
 
 F, T = FaultSpec, FaultType
@@ -91,5 +94,25 @@ def builtin_scenarios() -> dict[str, ScenarioDefinition]:
                   [F(id="f1", type=T.CPU_EXHAUSTION, target="api-1", start_s=600, end_s=3000, ramp_s=300, recovery_s=300),
                    F(id="f2", type=T.OUTAGE, target="web-2", start_s=1200, end_s=3300),
                    F(id="f3", type=T.OUTAGE, target="db-replica", start_s=1800, end_s=3900, recovery_s=600)]),
+        _scenario("flash-crowd-overload",
+                  "Traffic triples (x3.5) with no autoscaling: tiers saturate, the database crashes under overload, "
+                  "restarts into the same load and crash-loops until the surge ends.",
+                  [], demand_surges=[DemandSurge(start_s=1200, end_s=3600, multiplier=3.5, ramp_s=600)]),
+        _scenario("retry-storm",
+                  "A 20-minute database degradation triggers client retries (x3) that keep the database saturated long "
+                  "after the fault is gone (metastable failure) until a circuit breaker disables retries at 75 min.",
+                  [F(id="trigger", type=T.DEGRADATION, target="db-primary", start_s=900, end_s=2100, severity=0.8, recovery_s=300)],
+                  topology=enterprise_topology(db_primary_capacity_rps=1000),
+                  retry_policy=RetryPolicy(max_retries=3, disable_at_s=4500), capacity_policy=CapacityPolicy(crash_ratio=None)),
+        _scenario("random-failures",
+                  "Four hours of stochastic failures: servers crash (MTBF 2 h, MTTR 15 min), network devices drop packets "
+                  "and applications hit CPU exhaustion, all drawn from the seed.",
+                  [], seed=7, duration_s=14400,
+                  fault_generators=[
+                      FaultGenerator(id="server-crash", type=T.OUTAGE, kinds=[K.SERVER], mtbf_s=7200, mttr_s=900),
+                      FaultGenerator(id="net-loss", type=T.PACKET_LOSS, kinds=[K.NETWORK_DEVICE], mtbf_s=9000, mttr_s=600,
+                                     severity=0.5, ramp_s=120),
+                      FaultGenerator(id="app-cpu", type=T.CPU_EXHAUSTION, kinds=[K.APPLICATION], mtbf_s=10800, mttr_s=900,
+                                     severity=0.8, ramp_s=300)]),
     ]
     return {sc.name: sc for sc in s}

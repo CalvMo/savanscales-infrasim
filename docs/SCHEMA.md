@@ -19,6 +19,18 @@ loaded and validated as a unit, and snapshotting keeps old runs replayable after
  "faults": [{"id": "f1", "type": "outage", "target": "db-1", "start_s": 900, "end_s": 2700, "recovery_s": 600}]}
 ```
 
+### Optional scenario sections
+
+```json
+"fault_generators": [{"id": "server-crash", "type": "outage", "kinds": ["server"], "mtbf_s": 7200, "mttr_s": 900}],
+"demand_surges":    [{"start_s": 1200, "end_s": 3600, "multiplier": 3.5, "ramp_s": 600}],
+"retry_policy":     {"max_retries": 3, "disable_at_s": 4500},
+"capacity_policy":  {"crash_ratio": 1.6, "crash_ticks": 2, "restart_s": 300}
+```
+Components accept `baseline.capacity_rps`. `metric_samples` gained `utilization_pct` and `retry_factor`; databases created by
+older versions are migrated automatically (columns added on startup). Runs saved before this change replay as "not identical"
+because their stored checksum predates the new metrics.
+
 ## Import / export format
 
 Files are versioned envelopes (`format: "infrasim.scenario"`, `version: 1`) around the scenario JSON above; bare

@@ -6,6 +6,8 @@ from enum import StrEnum
 
 from pydantic import BaseModel, Field, model_validator
 
+from ..domain.models import ComponentKind
+
 
 class FaultType(StrEnum):
     OUTAGE = "outage"
@@ -32,6 +34,35 @@ class FaultSpec(BaseModel):
     def _check(self) -> "FaultSpec":
         if self.end_s is not None and self.end_s <= self.start_s:
             raise ValueError("end_s must be after start_s")
+        return self
+
+
+class FaultGenerator(BaseModel):
+    """Stochastic failure process: per target, failures arrive with exponential spacing
+    (mean `mtbf_s`) and last an exponentially distributed repair time (mean `mttr_s`).
+
+    Expanded into concrete FaultSpecs from the simulation seed, so runs stay reproducible.
+    """
+
+    id: str = Field(pattern=r"^[A-Za-z0-9_.\-]+$")
+    type: FaultType
+    targets: list[str] = Field(default_factory=list)
+    kinds: list[ComponentKind] = Field(default_factory=list, description="Alternative to targets: every component of these kinds")
+    mtbf_s: float = Field(gt=0)
+    mttr_s: float = Field(gt=0)
+    min_repair_s: float = Field(60, gt=0)
+    start_after_s: float = Field(0, ge=0)
+    severity: float = Field(1.0, gt=0, le=1)
+    ramp_s: float = Field(0, ge=0)
+    recovery_s: float = Field(300, ge=0)
+    extra_latency_ms: float = Field(250, ge=0)
+
+    @model_validator(mode="after")
+    def _has_targets(self) -> "FaultGenerator":
+        if not self.targets and not self.kinds:
+            raise ValueError("generator needs targets or kinds")
+        if ComponentKind.BUSINESS_SERVICE in self.kinds:
+            raise ValueError("business services cannot be fault targets via kinds")
         return self
 
 

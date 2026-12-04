@@ -50,6 +50,36 @@ SimPy fault processes (exact times) ──► FaultManager.effects(t)
   events. `POST /api/runs/{id}/replay` re-executes and reports whether the checksum matches.
 * **Concurrency**: the runner thread and API handlers share the engine under an `RLock`.
 
+## Capacity, saturation and retry storms (`domain/capacity.py`)
+
+Each component has a `capacity_rps` (default: headroom x baseline throughput; none for business services).
+Per tick, `solve()` computes offered load = demand x load multiplier x baseline throughput x retry amplification `A`.
+
+* **Saturation:** utilisation `u = offered / capacity`. Above 1 the component sheds load
+  (`shed = 1 - cap_eff / offered`, capped at 90 %) and wastes capacity (congestion collapse: usable capacity falls up to 50 %).
+  Shedding is an own impairment, so it propagates through dependencies like any other failure. CPU pins near 100 % and
+  latency follows queueing theory.
+* **Retry amplification:** callers retrying a failing hard dependency multiply its load by
+  `A(p, k) = (1 - p^(k+1)) / (1 - p)` with `p` the dependency's failure probability and `k` the scenario's `retry_policy.max_retries`.
+* **Metastable failure:** shedding raises `p`, which raises `A`, which raises load: a feedback loop with two stable
+  states. The solver warm-starts from the previous tick, so a brief trigger can tip the system into the storm state, and
+  it stays there after the trigger is gone until retries are disabled (`retry_policy.disable_at_s`, a circuit-breaker
+  rollout) or demand falls far enough.
+* **Overload crash:** utilisation above `capacity_policy.crash_ratio` for `crash_ticks` consecutive ticks crashes the
+  component (an engine-generated `auto-overload-*` outage with restart + warm-up). Peers absorb its load, which can cascade;
+  a restarted component can crash-loop while the surge lasts. Replays regenerate these deterministically, so they are not stored.
+* **Demand surges** (`demand_surges`): time-bounded traffic multipliers with a ramp (flash crowds, batch windows).
+
+New telemetry: `utilization_pct` (offered / capacity) and `retry_factor` (A).
+
+## Stochastic fault generation (`faults/generator.py`)
+
+A `FaultGenerator` is a failure process per target: exponential time-to-failure (mean `mtbf_s`) and exponential
+repair time (mean `mttr_s`, floored by `min_repair_s`). Targets are listed explicitly or chosen by component kind. At engine build
+time generators expand into concrete `FaultSpec`s (ids `gen-<generator>-<target>-<n>`) using one RNG stream per
+(seed, generator, target); a target's next failure clock only starts after its previous repair and recovery warm-up, so faults never
+overlap. Saved runs store the expanded faults and an empty generator list, so replay is exact and independent of generator code.
+
 ## Technology notes
 
 SimPy drives time and fault processes; NetworkX holds the topology; SQLAlchemy 2 + SQLite stores scenarios, runs,

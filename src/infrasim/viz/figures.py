@@ -49,7 +49,8 @@ def topology_figure(engine: SimulationEngine) -> go.Figure:
                         line=dict(width=1.5, color="rgba(60,60,60,.8)")),
             hovertext=[f"<b>{topo.components[c].name}</b><br>{x.status.value} (impairment {x.impairment:.0%})<br>"
                        f"CPU {x.cpu_pct:.0f}% · mem {x.memory_pct:.0f}% · disk {x.disk_pct:.0f}%<br>"
-                       f"response {x.response_ms:.0f} ms · errors {x.error_pct:.0f}%" for c, x in zip(ids, s)],
+                       f"response {x.response_ms:.0f} ms · errors {x.error_pct:.0f}%<br>"
+                       f"load {x.utilization_pct:.0f}% of capacity" + (f" · retries x{x.retry_factor:.1f}" if x.retry_factor > 1.05 else "") for c, x in zip(ids, s)],
             hoverinfo="text"))
     fig.update_layout(**_LAYOUT, xaxis=dict(visible=False), yaxis=dict(visible=False), height=520, clickmode="event")
     return fig

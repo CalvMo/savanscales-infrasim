@@ -5,12 +5,12 @@ import hashlib
 import json
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Float, ForeignKey, Index, Integer, String, Text, create_engine, delete, select
+from sqlalchemy import JSON, Float, ForeignKey, Index, Integer, String, Text, create_engine, delete, inspect, select, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from ..engine.analysis import service_impacts
-from ..engine.simulation import SimulationEngine
+from ..engine.simulation import AUTO_PREFIX, SimulationEngine
 from ..events.models import Event, EventType, Severity
 from ..scenarios.models import ScenarioDefinition
 from ..telemetry.generator import Sample
@@ -64,6 +64,8 @@ class MetricRow(Base):
     error_pct: Mapped[float] = mapped_column(Float)
     impairment: Mapped[float] = mapped_column(Float)
     status: Mapped[str] = mapped_column(String(10))
+    utilization_pct: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
+    retry_factor: Mapped[float] = mapped_column(Float, default=1.0, server_default="1")
     __table_args__ = (Index("ix_metric_run_comp_ts", "run_id", "component_id", "ts"),)
 
 
@@ -96,8 +98,10 @@ def checksum_of(engine: SimulationEngine) -> str:
 
 def scenario_snapshot(engine: SimulationEngine) -> ScenarioDefinition:
     """Scenario with the exact fault timeline that executed (including manual injections)."""
-    specs = [i.spec for i in engine.faults.instances.values()]
-    return engine.scenario.model_copy(update={"faults": specs, "seed": engine.seed})
+    # Stochastic generators are already expanded into concrete faults, and overload crashes
+    # re-occur deterministically on replay, so neither generators nor auto faults are stored.
+    specs = [i.spec for i in engine.faults.instances.values() if not i.spec.id.startswith(AUTO_PREFIX)]
+    return engine.scenario.model_copy(update={"faults": specs, "fault_generators": [], "seed": engine.seed})
 
 
 class Repository:
@@ -109,7 +113,17 @@ class Repository:
             kwargs = {"connect_args": {"check_same_thread": False}}
         self.engine = create_engine(url, **kwargs)
         Base.metadata.create_all(self.engine)
+        self._add_missing_columns()
         self._session = sessionmaker(self.engine, expire_on_commit=False)
+
+    def _add_missing_columns(self) -> None:
+        """Lightweight migration: databases created by older versions lack the newer metric columns."""
+        have = {c["name"] for c in inspect(self.engine).get_columns("metric_samples")}
+        wanted = {"utilization_pct": "0", "retry_factor": "1"}
+        with self.engine.begin() as conn:
+            for col, default in wanted.items():
+                if col not in have:
+                    conn.execute(text(f"ALTER TABLE metric_samples ADD COLUMN {col} FLOAT NOT NULL DEFAULT {default}"))
 
     def session(self) -> Session:
         return self._session()
@@ -151,7 +165,8 @@ class Repository:
                 {"run_id": run.id, "ts": sm.ts, "component_id": sm.component_id, "cpu_pct": sm.cpu_pct,
                  "memory_pct": sm.memory_pct, "disk_pct": sm.disk_pct, "network_mbps": sm.network_mbps,
                  "latency_ms": sm.latency_ms, "throughput_rps": sm.throughput_rps, "response_ms": sm.response_ms,
-                 "error_pct": sm.error_pct, "impairment": sm.impairment, "status": sm.status.value}
+                 "error_pct": sm.error_pct, "impairment": sm.impairment, "status": sm.status.value,
+                 "utilization_pct": sm.utilization_pct, "retry_factor": sm.retry_factor}
                 for tk in engine.history for sm in tk.samples.values()])
             if engine.log.events:
                 s.execute(EventRow.__table__.insert(), [

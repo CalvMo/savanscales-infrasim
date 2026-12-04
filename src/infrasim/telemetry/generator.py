@@ -12,8 +12,9 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ..domain.capacity import LoadSolution
 from ..domain.impact import DOWN_THRESHOLD, ImpactResult
-from ..domain.models import HealthStatus
+from ..domain.models import DemandSurge, HealthStatus
 from ..domain.topology import Topology
 from ..faults.models import FaultEffect
 
@@ -35,9 +36,11 @@ class Sample:
     error_pct: float
     impairment: float
     status: HealthStatus
+    utilization_pct: float = 0.0   # offered load / capacity (can exceed 100)
+    retry_factor: float = 1.0      # request amplification from client retries
 
     METRICS = ("cpu_pct", "memory_pct", "disk_pct", "network_mbps", "latency_ms",
-               "throughput_rps", "response_ms", "error_pct", "impairment")
+               "throughput_rps", "response_ms", "error_pct", "impairment", "utilization_pct", "retry_factor")
 
 
 def _stream(seed: int, cid: str) -> np.random.Generator:
@@ -46,20 +49,27 @@ def _stream(seed: int, cid: str) -> np.random.Generator:
 
 
 class TelemetryGenerator:
-    def __init__(self, topology: Topology, seed: int, start_hour: float = 8.0, load_amplitude: float = 0.35):
+    def __init__(self, topology: Topology, seed: int, start_hour: float = 8.0, load_amplitude: float = 0.35,
+                 surges: list[DemandSurge] | None = None):
         self.topology = topology
         self.seed = seed
         self.start_s = start_hour * 3600.0
         self.amp = load_amplitude
+        self.surges = surges or []
         self._rng = {cid: _stream(seed, cid) for cid in topology.components}
         self._ar = {cid: np.zeros(3) for cid in topology.components}  # smoothed cpu/mem/lat noise
 
     def demand(self, t: float) -> float:
-        """Diurnal demand factor, peaking mid-afternoon."""
+        """Diurnal demand factor (peaks mid-afternoon) times any active demand surges."""
         tod = (self.start_s + t) % DAY_S
-        return 1.0 + self.amp * math.sin(2 * math.pi * (tod / DAY_S - 0.33))
+        d = 1.0 + self.amp * math.sin(2 * math.pi * (tod / DAY_S - 0.33))
+        for surge in self.surges:
+            d *= surge.factor(t)
+        return d
 
-    def sample(self, t: float, impact: ImpactResult, effects: dict[str, FaultEffect]) -> dict[str, Sample]:
+    def sample(self, t: float, impact: ImpactResult, effects: dict[str, FaultEffect],
+               load_state: LoadSolution | None = None) -> dict[str, Sample]:
+        ls = load_state or LoadSolution.neutral(impact)
         demand = self.demand(t)
         out: dict[str, Sample] = {}
         response: dict[str, float] = {}
@@ -76,14 +86,19 @@ class TelemetryGenerator:
             ar[:] = 0.7 * ar + 0.3 * eps[:3]
             load = demand * impact.load_multiplier[cid]
 
-            cpu = b.cpu_pct * load * (1 + 0.08 * ar[0] * 3)
+            amp, util = ls.retry_factor[cid], ls.utilization[cid]
+            cpu = b.cpu_pct * load * amp * (1 + 0.08 * ar[0] * 3)
             cpu = max(cpu * (1 - 0.5 * eff), fx.cpu_floor) + 25 * fx.warmup * (1 if b.cpu_pct else 0)
+            if util > 1:  # saturated: CPU pinned near 100% whatever is being shed
+                cpu = max(cpu, 95 + 4 * min(1.0, util - 1))
             mem = b.memory_pct * (0.92 + 0.08 * load) + 1.2 * ar[1]
             mem = max(mem, fx.memory_floor)
             disk = b.disk_pct + b.disk_growth_pct_per_day * (self.start_s + t) / DAY_S + 0.05 * eps[3]
             disk = max(disk, fx.disk_floor)
 
             rho = min(0.95, max(0.0, cpu / 100.0))
+            if util > 0.8:
+                rho = max(rho, min(0.97, util))
             rho0 = min(0.95, b.cpu_pct / 100.0)
             queue = (1 - rho0) / (1 - rho)
             latency = b.latency_ms * queue * math.exp(0.1 * ar[2]) + fx.extra_latency_ms
@@ -118,6 +133,7 @@ class TelemetryGenerator:
                 network_mbps=max(0.0, net), latency_ms=min(TIMEOUT_MS, max(0.0, latency)),
                 throughput_rps=max(0.0, tput), response_ms=resp, error_pct=_clip(err, 0, 100),
                 impairment=eff, status=impact.status[cid],
+                utilization_pct=100.0 * util, retry_factor=amp,
             )
         return out
 

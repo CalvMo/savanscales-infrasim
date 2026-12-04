@@ -49,7 +49,7 @@ def propagate(topology: Topology, own: dict[str, float]) -> ImpactResult:
     for cid in topology.eval_order:
         o = min(1.0, max(0.0, own.get(cid, 0.0)))
         eff = o
-        causes: set[str] = {cid} if o > 0 else set()
+        causes: set[str] = {cid} if o >= DEGRADED_THRESHOLD else set()
         for group in topology.hard_groups(cid):
             vals = [effective[m] for m in group.members]
             worst_alive = min(vals)
@@ -59,13 +59,14 @@ def propagate(topology: Topology, own: dict[str, float]) -> ImpactResult:
                 eff = max(eff, g)
                 # root causes: members contributing impairment
                 for m in group.members:
-                    if effective[m] > 0:
+                    if effective[m] >= DEGRADED_THRESHOLD:
                         causes |= roots[m]
         for tgt in topology.soft_dependencies(cid):
             s = SOFT_WEIGHT * effective[tgt]
             if s > 0:
                 eff = max(eff, s)
-                causes |= roots[tgt]
+                if effective[tgt] >= DEGRADED_THRESHOLD:
+                    causes |= roots[tgt]
         effective[cid] = eff
         roots[cid] = frozenset(causes)
 

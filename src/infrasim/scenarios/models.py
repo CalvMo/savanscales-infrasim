@@ -3,8 +3,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field, model_validator
 
-from ..domain.models import TopologyDefinition
-from ..faults.models import FaultSpec
+from ..domain.models import CapacityPolicy, DemandSurge, RetryPolicy, TopologyDefinition
+from ..faults.models import FaultGenerator, FaultSpec
 
 
 class ScenarioDefinition(BaseModel):
@@ -17,6 +17,10 @@ class ScenarioDefinition(BaseModel):
     load_amplitude: float = Field(0.35, ge=0, lt=1)
     topology: TopologyDefinition
     faults: list[FaultSpec] = Field(default_factory=list)
+    fault_generators: list[FaultGenerator] = Field(default_factory=list)
+    demand_surges: list[DemandSurge] = Field(default_factory=list)
+    retry_policy: RetryPolicy = Field(default_factory=RetryPolicy)
+    capacity_policy: CapacityPolicy = Field(default_factory=CapacityPolicy)
 
     @model_validator(mode="after")
     def _check(self) -> "ScenarioDefinition":
@@ -27,4 +31,10 @@ class ScenarioDefinition(BaseModel):
         for f in self.faults:
             if f.target not in ids:
                 raise ValueError(f"fault {f.id} targets unknown component {f.target}")
+        for g in self.fault_generators:
+            missing = [t for t in g.targets if t not in ids]
+            if missing:
+                raise ValueError(f"generator {g.id} targets unknown component {missing[0]}")
+        if len({g.id for g in self.fault_generators}) != len(self.fault_generators):
+            raise ValueError("duplicate generator ids")
         return self

@@ -1,0 +1,274 @@
+"""REST API."""
+from __future__ import annotations
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field, ValidationError
+
+from ..domain.impact import simulate_failure
+from ..domain.topology import Topology, TopologyError
+from ..engine.analysis import service_impacts
+from ..engine.simulation import SimulationEngine
+from ..events.models import Severity
+from ..faults.models import FaultSpec
+from ..scenarios.models import ScenarioDefinition
+from ..telemetry.generator import Sample
+from .state import AppState
+
+router = APIRouter()
+
+
+def get_state(request: Request) -> AppState:
+    return request.app.state.sim
+
+
+S = Annotated[AppState, Depends(get_state)]
+
+
+def _status(st: AppState) -> dict:
+    e = st.engine
+    return {"scenario": e.scenario.name, "status": e.status.value, "sim_time_s": e.now, "duration_s": e.duration,
+            "tick_s": e.tick_s, "speed": e.speed, "seed": e.seed, "ticks": len(e.history), "events": len(e.log.events),
+            "active_faults": [i.spec.id for i in e.faults.active()]}
+
+
+# -- scenarios ---------------------------------------------------------------
+@router.get("/scenarios")
+def list_scenarios(st: S):
+    return [{"name": s.name, "description": s.description, "seed": s.seed, "duration_s": s.duration_s,
+             "components": len(s.topology.components), "faults": len(s.faults)} for s in st.repo.list_scenarios()]
+
+
+@router.get("/scenarios/{name}")
+def get_scenario(name: str, st: S):
+    sc = st.repo.get_scenario(name)
+    if sc is None:
+        raise HTTPException(404, "scenario not found")
+    return sc
+
+
+@router.post("/scenarios", status_code=201)
+def save_scenario(sc: ScenarioDefinition, st: S):
+    try:
+        Topology(sc.topology)
+    except TopologyError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    st.repo.save_scenario(sc)
+    return {"name": sc.name}
+
+
+@router.delete("/scenarios/{name}")
+def delete_scenario(name: str, st: S):
+    if not st.repo.delete_scenario(name):
+        raise HTTPException(404, "scenario not found")
+    return {"deleted": name}
+
+
+# -- simulation control ---------------------------------------------------------
+class LoadRequest(BaseModel):
+    scenario: str
+    seed: int | None = None
+
+
+@router.post("/simulation/load")
+def load(req: LoadRequest, st: S):
+    try:
+        st.load(req.scenario, req.seed)
+    except KeyError:
+        raise HTTPException(404, "scenario not found") from None
+    return _status(st)
+
+
+@router.get("/simulation")
+def status(st: S):
+    return _status(st)
+
+
+@router.post("/simulation/start")
+def start(st: S):
+    st.runner.start()
+    return _status(st)
+
+
+@router.post("/simulation/pause")
+def pause(st: S):
+    st.runner.pause()
+    return _status(st)
+
+
+@router.post("/simulation/resume")
+def resume(st: S):
+    st.runner.resume()
+    return _status(st)
+
+
+@router.post("/simulation/step")
+def step(st: S, n: int = 1):
+    st.runner.pause()
+    st.engine.step(n)
+    return _status(st)
+
+
+@router.post("/simulation/run")
+def run_all(st: S):
+    st.runner.pause()
+    st.engine.run_to_completion()
+    return _status(st)
+
+
+@router.post("/simulation/reset")
+def reset(st: S, seed: int | None = None):
+    st.runner.reset(seed)
+    return _status(st)
+
+
+class SpeedRequest(BaseModel):
+    speed: float = Field(gt=0, le=100_000)
+
+
+@router.post("/simulation/speed")
+def speed(req: SpeedRequest, st: S):
+    st.runner.set_speed(req.speed)
+    return _status(st)
+
+
+@router.post("/simulation/save", status_code=201)
+def save_run(st: S):
+    return {"run_id": st.repo.save_run(st.engine)}
+
+
+# -- faults ------------------------------------------------------------------
+def _fault_json(i) -> dict:
+    return {**i.spec.model_dump(mode="json"), "state": i.state.value, "started_at": i.started_at,
+            "cleared_at": i.cleared_at, "resolved_at": i.resolved_at}
+
+
+@router.get("/faults")
+def list_faults(st: S):
+    return [_fault_json(i) for i in st.engine.faults.instances.values()]
+
+
+@router.post("/faults", status_code=201)
+def inject(spec: FaultSpec, st: S):
+    try:
+        return _fault_json(st.engine.inject_fault(spec))
+    except TopologyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.post("/faults/{fault_id}/recover")
+def recover(fault_id: str, st: S):
+    try:
+        return _fault_json(st.engine.recover_fault(fault_id))
+    except KeyError:
+        raise HTTPException(404, "fault not found") from None
+
+
+# -- topology & state --------------------------------------------------------------
+@router.get("/topology")
+def topology(st: S):
+    return st.engine.topology.definition
+
+
+def _sample_json(s: Sample) -> dict:
+    return {"ts": s.ts, **{m: getattr(s, m) for m in Sample.METRICS}, "status": s.status.value}
+
+
+@router.get("/state")
+def state(st: S):
+    tk = st.engine.latest()
+    return {**_status(st), "components": {c: _sample_json(s) | {"root_causes": sorted(tk.root_causes[c])}
+                                          for c, s in tk.samples.items()}}
+
+
+@router.get("/components/{cid}/metrics")
+def metrics(cid: str, st: S, since_s: float = 0):
+    e = st.engine
+    try:
+        e.topology.require(cid)
+    except TopologyError:
+        raise HTTPException(404, "component not found") from None
+    return [_sample_json(tk.samples[cid]) for tk in e.history if tk.ts >= since_s]
+
+
+@router.get("/events")
+def events(st: S, min_severity: int = 0, component: str | None = None, since_seq: int = 0, limit: int = 200):
+    evs = st.engine.log.query(Severity(min(max(min_severity, 0), 4)), component, since_seq, limit)
+    return [e.model_dump(mode="json") for e in evs]
+
+
+@router.get("/impact/{cid}")
+def impact(cid: str, st: S):
+    """What-if: which components and services are hit if `cid` fails completely."""
+    topo = st.engine.topology
+    try:
+        res = simulate_failure(topo, cid)
+    except TopologyError:
+        raise HTTPException(404, "component not found") from None
+    return {"component": cid, "dependents": sorted(topo.dependents_of(cid)),
+            "impaired": {c: {"impairment": round(v, 3), "status": res.status[c].value}
+                         for c, v in res.effective.items() if v > 0}}
+
+
+@router.get("/services/impact")
+def services(st: S):
+    return [i.as_dict() for i in service_impacts(st.engine)]
+
+
+# -- persisted runs ----------------------------------------------------------------
+def _run_json(r) -> dict:
+    return {"id": r.id, "scenario": r.scenario_name, "seed": r.seed, "status": r.status, "sim_time_s": r.sim_time,
+            "checksum": r.checksum, "created_at": r.created_at.isoformat(), "summary": r.summary}
+
+
+@router.get("/runs")
+def runs(st: S):
+    return [_run_json(r) for r in st.repo.list_runs()]
+
+
+@router.get("/runs/{run_id}")
+def run(run_id: int, st: S):
+    r = st.repo.get_run(run_id)
+    if r is None:
+        raise HTTPException(404, "run not found")
+    return _run_json(r)
+
+
+@router.get("/runs/{run_id}/events")
+def run_events(run_id: int, st: S):
+    return [e.model_dump(mode="json") for e in st.repo.run_events(run_id)]
+
+
+@router.get("/runs/{run_id}/metrics/{cid}")
+def run_metrics(run_id: int, cid: str, st: S):
+    return [{"ts": m.ts, **{k: getattr(m, k) for k in Sample.METRICS}, "status": m.status} for m in st.repo.run_metrics(run_id, cid)]
+
+
+@router.post("/runs/{run_id}/replay")
+def replay(run_id: int, st: S):
+    """Re-execute the stored run from its snapshot and report whether it reproduces exactly."""
+    try:
+        eng, identical = st.repo.replay(run_id)
+    except KeyError:
+        raise HTTPException(404, "run not found") from None
+    return {"run_id": run_id, "identical": identical, "ticks": len(eng.history)}
+
+
+@router.post("/runs/{run_id}/load")
+def load_run(run_id: int, st: S):
+    """Load a stored run's scenario snapshot (with its fault timeline) as the active simulation."""
+    r = st.repo.get_run(run_id)
+    if r is None:
+        raise HTTPException(404, "run not found")
+    st.load_definition(ScenarioDefinition.model_validate(r.definition), r.seed)
+    return _status(st)
+
+
+@router.delete("/runs/{run_id}")
+def delete_run(run_id: int, st: S):
+    if not st.repo.delete_run(run_id):
+        raise HTTPException(404, "run not found")
+    return {"deleted": run_id}

@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "infrasim"
+version = "0.4.0"
+description = "Infrastructure simulation platform: topology, telemetry, fault injection, impact propagation."
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = [
+  "fastapi>=0.110", "uvicorn>=0.29", "simpy>=4.1", "networkx>=3.2",
+  "sqlalchemy>=2.0", "pydantic>=2.6", "numpy>=1.26", "plotly>=5.20",
+  "jinja2>=3.1", "python-multipart>=0.0.9",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "httpx>=0.27"]
+
+[project.scripts]
+infrasim = "infrasim.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+infrasim = ["api/templates/*.html", "api/templates/partials/*.html"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

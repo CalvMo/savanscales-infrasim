@@ -1,0 +1,33 @@
+# InfraSim
+
+Self-contained, deterministic infrastructure simulation: model an enterprise estate, generate realistic
+telemetry, inject faults, and measure how failures propagate to applications and business services.
+No authentication, accounts or external secrets; everything runs locally with SQLite.
+
+## Quick start (Windows PowerShell)
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python -m pip install -e ".[dev]"
+.\.venv\Scripts\infrasim serve          # dashboard at http://127.0.0.1:8000
+.\.venv\Scripts\infrasim run db-primary-outage   # headless: events + service impact table
+.\.venv\Scripts\python -m pytest        # 42 tests
+```
+
+## Milestone status
+
+| # | Milestone | Status |
+|---|-----------|--------|
+| M1 | Domain models, topology graph, dependency + impact propagation | done |
+| M2 | SimPy engine (step/pause/resume/reset/speed), deterministic telemetry, fault injection | done |
+| M3 | Events, recovery simulation, SQLite persistence, scenarios, exact replay | done |
+| M4 | FastAPI REST API, HTMX + Plotly dashboard (topology, metrics, timeline) | done |
+
+Built-in scenarios: `baseline`, `db-primary-outage`, `core-switch-failure`, `web-tier-memory-leak`,
+`storage-exhaustion-cascade`, `network-degradation`, `compound-incident`.
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/SCHEMA.md](docs/SCHEMA.md), [docs/ROADMAP.md](docs/ROADMAP.md).
+
+## License
+
+MIT, see [LICENSE](LICENSE).

@@ -1,0 +1,8 @@
+<div id="{{ div }}"></div>
+<script>
+(function(){var f={{ fig|safe }};
+ Plotly.react("{{ div }}",f.data,f.layout,{displayModeBar:false,responsive:true});
+ {% if clickable %}document.getElementById("{{ div }}").on("plotly_click",function(d){var p=d.points[0];
+  if(p&&p.customdata){window.selected=p.customdata;htmx.trigger(document.body,"select");}});{% endif %}
+})();
+</script>

@@ -1,0 +1,8 @@
+<table><tr><th>Service</th><th>Now</th><th>Avail.</th><th>Down</th><th>Peak ms</th></tr>
+{% for i in impacts %}{% set s = latest[i.service_id] %}
+<tr><td title="{{ i.root_causes|join(', ') }}">{{ e.topology.components[i.service_id].name }}</td>
+<td><span class="pill {{ s.status.value }}">{{ s.status.value }}</span></td>
+<td>{{ '%.1f'|format(i.availability_pct) }}%</td><td>{{ '%.0f'|format(i.downtime_s/60) }}m</td>
+<td>{{ '%.0f'|format(i.peak_response_ms) }}</td></tr>
+{% if i.root_causes %}<tr><td colspan="5" class="mut">root cause: {{ i.root_causes|join(', ') }} · lost ≈ {{ '{:,.0f}'.format(i.lost_requests) }} requests</td></tr>{% endif %}
+{% endfor %}</table>

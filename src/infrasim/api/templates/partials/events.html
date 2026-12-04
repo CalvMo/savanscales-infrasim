@@ -1,0 +1,3 @@
+<div class="events">{% for ev in events %}
+<div class="sev-{{ ev.severity.value }}"><span class="mut">{{ '%02d:%02d'|format((ev.ts//3600)|int,((ev.ts%3600)//60)|int) }}</span>
+ [{{ ev.severity.label }}] {{ ev.message }}</div>{% else %}<span class="mut">No events yet.</span>{% endfor %}</div>

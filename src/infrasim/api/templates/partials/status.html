@@ -25,3 +25,12 @@
   {% if i.state.value in ('active','scheduled') %}<button>Recover</button>{% endif %}</form>
  {% endfor %}
 </div>
+<div style="margin-top:6px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+ <form hx-post="/ui/action/mitigate" hx-target="#status" title="set_retries: max retries (0 = circuit breaker) | scale_out: capacity factor, over delay | shed_load: fraction of traffic admitted (0-1) | restart: target only, delay = downtime"><span class="mut">Mitigate:</span>
+  <select name="type">{% for t in mitigation_types %}<option>{{ t }}</option>{% endfor %}</select>
+  <select name="target"><option value="">(no target)</option>{% for c in components %}<option>{{ c }}</option>{% endfor %}</select>
+  <input name="value" type="number" step="any" placeholder="value" style="width:70px">
+  <input name="delay_s" type="number" min="0" placeholder="delay s" style="width:78px"><button>Apply</button></form>
+ {% for m in e.mitigations.instances.values() %}<span class="pill healthy" title="{{ m.spec.describe() }}">{{ m.spec.id }} · {{ m.spec.type.value }}{{ ' @' ~ '%.0f'|format(m.spec.at_s/60) ~ 'm' if m.state.value == 'scheduled' }}</span>{% endfor %}
+ {% if error %}<span class="sev-3">{{ error }}</span>{% endif %}
+</div>

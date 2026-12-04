@@ -4,6 +4,7 @@ from __future__ import annotations
 from ..domain.models import (CapacityPolicy, Component, ComponentKind as K, DemandSurge, Dependency, DependencyKind,
                              RetryPolicy, TopologyDefinition)
 from ..faults.models import FaultGenerator, FaultSpec, FaultType
+from ..mitigations.models import MitigationSpec, MitigationType
 from .models import ScenarioDefinition
 
 
@@ -104,6 +105,14 @@ def builtin_scenarios() -> dict[str, ScenarioDefinition]:
                   [F(id="trigger", type=T.DEGRADATION, target="db-primary", start_s=900, end_s=2100, severity=0.8, recovery_s=300)],
                   topology=enterprise_topology(db_primary_capacity_rps=1000),
                   retry_policy=RetryPolicy(max_retries=3, disable_at_s=4500), capacity_policy=CapacityPolicy(crash_ratio=None)),
+        _scenario("retry-storm-mitigated",
+                  "The retry-storm incident, but operators react: at 45 min the database is scaled out x2.2 (5 min to "
+                  "provision), which ends the storm far earlier. Compare against `retry-storm`.",
+                  [F(id="trigger", type=T.DEGRADATION, target="db-primary", start_s=900, end_s=2100, severity=0.8, recovery_s=300)],
+                  topology=enterprise_topology(db_primary_capacity_rps=1000),
+                  retry_policy=RetryPolicy(max_retries=3), capacity_policy=CapacityPolicy(crash_ratio=None),
+                  mitigations=[MitigationSpec(id="scale-db", type=MitigationType.SCALE_OUT, at_s=2700, target="db-primary",
+                                              value=2.2, delay_s=300)]),
         _scenario("random-failures",
                   "Four hours of stochastic failures: servers crash (MTBF 2 h, MTTR 15 min), network devices drop packets "
                   "and applications hit CPU exhaustion, all drawn from the seed.",

@@ -8,6 +8,7 @@
 | `faults` | `FaultSpec`, `effect_at` (time profile of each fault type), `FaultManager` (SimPy lifecycle: scheduled → active → recovering → resolved) | domain, events |
 | `telemetry` | `TelemetryGenerator`: per-component seeded RNG, diurnal demand, queueing latency, response-time roll-up | domain, faults |
 | `events` | `Event`, `Severity`, `EventLog` | – |
+| `mitigations` | `MitigationSpec` and `MitigationManager`: operator/scripted actions applied by SimPy processes at exact times | domain, faults, events |
 | `scenarios` | `ScenarioDefinition` (topology + faults + seed + timing), reference enterprise topology, built-in scenarios | domain, faults |
 | `engine` | `SimulationEngine` (clock + tick pipeline), `SimulationRunner` (real-time pacing thread), `analysis.service_impacts` | all above |
 | `persistence` | SQLAlchemy schema + `Repository` (scenarios, runs, metrics, events, replay, checksum) | engine |
@@ -79,6 +80,25 @@ repair time (mean `mttr_s`, floored by `min_repair_s`). Targets are listed expli
 time generators expand into concrete `FaultSpec`s (ids `gen-<generator>-<target>-<n>`) using one RNG stream per
 (seed, generator, target); a target's next failure clock only starts after its previous repair and recovery warm-up, so faults never
 overlap. Saved runs store the expanded faults and an empty generator list, so replay is exact and independent of generator code.
+
+## Live mitigations (`mitigations/`)
+
+Actions taken during a run, either scripted in the scenario (`mitigations: [{id, type, at_s, ...}]`) or applied live from the
+dashboard / `POST /api/mitigations`:
+
+| Type | Parameters | Effect |
+|---|---|---|
+| `set_retries` | `value` = max retries | overrides the scenario retry policy (0 = circuit breaker) |
+| `scale_out` | `target`, `value` = capacity factor, `delay_s` = provisioning time | capacity ramps linearly to `base x factor` (1.0 reverts) |
+| `shed_load` | `value` = admitted fraction (0-1] | edge admission control; rejected demand shows up as lost requests (1.0 reverts) |
+| `restart` | `target`, `delay_s` = down-time (default 60 s) | clears active faults on the target, takes it down briefly, then 2 min warm-up |
+
+`restart` deliberately does not cure a retry storm: the component comes back into the same retry traffic, so the storm re-forms.
+Breaking the loop needs `set_retries`, `scale_out` or `shed_load`.
+
+Live mitigations take effect 1 ms after the current instant and are appended to the run's mitigation list, so a saved run
+snapshot contains the complete operator timeline and replays exactly. Restart outages are engine-generated (`auto-restart-*`)
+and regenerated on replay rather than stored.
 
 ## Technology notes
 

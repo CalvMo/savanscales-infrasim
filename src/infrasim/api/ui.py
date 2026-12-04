@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from pydantic import ValidationError
 from fastapi import APIRouter, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
@@ -11,7 +12,9 @@ from ..comparison import ComparisonError, compare_runs, metric_overlay
 from ..domain.models import ComponentKind
 from ..engine.analysis import service_impacts
 from ..events.models import Severity
+from ..domain.topology import TopologyError
 from ..faults.models import FaultSpec, FaultType
+from ..mitigations.models import MitigationSpec, MitigationType
 from ..scenarios.io import MAX_BYTES, ScenarioImportError, import_scenario
 from ..telemetry.generator import Sample
 from ..viz import compare as cmpfig
@@ -30,7 +33,8 @@ def _ctx(request: Request, **extra) -> dict:
     st = _st(request)
     e = st.engine
     return {"request": request, "e": e, "scenarios": [s.name for s in st.repo.list_scenarios()],
-            "components": sorted(e.topology.components), "fault_types": [t.value for t in FaultType], **extra}
+            "components": sorted(e.topology.components), "fault_types": [t.value for t in FaultType],
+            "mitigation_types": [t.value for t in MitigationType], "error": "", **extra}
 
 
 @router.get("/", response_class=HTMLResponse)
@@ -48,6 +52,7 @@ async def action(name: str, request: Request):
     st = _st(request)
     form = await request.form()
     r = st.runner
+    error = ""
     match name:
         case "start": r.start()
         case "pause": r.pause()
@@ -63,8 +68,20 @@ async def action(name: str, request: Request):
                              ramp_s=float(form.get("ramp_s", 0)))
             st.engine.inject_fault(spec)
         case "recover": st.engine.recover_fault(str(form["fault_id"]))
+        case "mitigate":
+            e = st.engine
+            try:
+                value = str(form.get("value", "")).strip()
+                spec = MitigationSpec(id=f"mit-{len(e.mitigations.instances) + 1}", type=MitigationType(str(form["type"])),
+                                      target=str(form.get("target", "")) or None, value=float(value) if value else None,
+                                      delay_s=float(form.get("delay_s") or 0))
+                e.apply_mitigation(spec)
+            except ValidationError as exc:
+                error = "; ".join(err["msg"].removeprefix("Value error, ") for err in exc.errors())
+            except (TopologyError, ValueError) as exc:
+                error = str(exc)
         case _: raise HTTPException(404, "unknown action")
-    return templates.TemplateResponse(request, "partials/status.html", _ctx(request))
+    return templates.TemplateResponse(request, "partials/status.html", _ctx(request, error=error))
 
 
 @router.get("/ui/topology", response_class=HTMLResponse)

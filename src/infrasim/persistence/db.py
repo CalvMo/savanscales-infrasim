@@ -101,7 +101,9 @@ def scenario_snapshot(engine: SimulationEngine) -> ScenarioDefinition:
     # Stochastic generators are already expanded into concrete faults, and overload crashes
     # re-occur deterministically on replay, so neither generators nor auto faults are stored.
     specs = [i.spec for i in engine.faults.instances.values() if not i.spec.id.startswith(AUTO_PREFIX)]
-    return engine.scenario.model_copy(update={"faults": specs, "fault_generators": [], "seed": engine.seed})
+    mitigations = [i.spec for i in engine.mitigations.instances.values()]
+    return engine.scenario.model_copy(update={"faults": specs, "fault_generators": [], "mitigations": mitigations,
+                                              "seed": engine.seed})
 
 
 class Repository:

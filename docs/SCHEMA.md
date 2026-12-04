@@ -25,7 +25,8 @@ loaded and validated as a unit, and snapshotting keeps old runs replayable after
 "fault_generators": [{"id": "server-crash", "type": "outage", "kinds": ["server"], "mtbf_s": 7200, "mttr_s": 900}],
 "demand_surges":    [{"start_s": 1200, "end_s": 3600, "multiplier": 3.5, "ramp_s": 600}],
 "retry_policy":     {"max_retries": 3, "disable_at_s": 4500},
-"capacity_policy":  {"crash_ratio": 1.6, "crash_ticks": 2, "restart_s": 300}
+"capacity_policy":  {"crash_ratio": 1.6, "crash_ticks": 2, "restart_s": 300},
+"mitigations":      [{"id": "scale-db", "type": "scale_out", "at_s": 2700, "target": "db-primary", "value": 2.2, "delay_s": 300}]
 ```
 Components accept `baseline.capacity_rps`. `metric_samples` gained `utilization_pct` and `retry_factor`; databases created by
 older versions are migrated automatically (columns added on startup). Runs saved before this change replay as "not identical"
@@ -54,6 +55,6 @@ topology change.
 ## REST summary
 
 `/api/scenarios` (GET/POST/DELETE), `/api/simulation/{load,start,pause,resume,step,run,reset,speed,save}`,
-`/api/faults` (+`/{id}/recover`), `/api/state`, `/api/topology`, `/api/components/{id}/metrics`, `/api/events`,
+`/api/faults` (+`/{id}/recover`), `/api/mitigations` (GET list, POST apply now), `/api/state`, `/api/topology`, `/api/components/{id}/metrics`, `/api/events`,
 `/api/impact/{id}` (what-if), `/api/services/impact`, `/api/runs` (+`/{id}`, `/events`, `/metrics/{cid}`, `/replay`, `/load`).
 Interactive docs at `/docs`.

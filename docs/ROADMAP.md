@@ -10,5 +10,8 @@ Each milestone shipped with tests and doc updates.
 5. **M5 – Scenario import/export** ✔ versioned JSON, API + CLI + dashboard, run-snapshot export. `tests/test_scenario_io.py`
 6. **M6 – Multi-run comparison** ✔ deltas vs reference run, grouped bars, metric overlays. `tests/test_comparison.py`
 
-Possible next steps: stochastic fault generators
-(MTBF/MTTR), capacity-driven saturation faults, retry-storm amplification between tiers.
+7. **M7 – Stochastic faults, saturation, retry storms** ✔ MTBF/MTTR generators, capacity model with overload crashes and demand surges, metastable retry amplification. `tests/test_fault_generators.py`, `tests/test_capacity_retry.py`
+8. **M8 – Live mitigations** ✔ set_retries / scale_out / shed_load / restart, scripted or applied live, recorded for exact replay. `tests/test_mitigations.py`
+
+Possible next steps: autoscaling policies (mitigations triggered by rules), per-dependency retry settings, correlated
+failures (shared power/rack domains).

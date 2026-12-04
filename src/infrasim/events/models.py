@@ -29,6 +29,7 @@ class EventType(StrEnum):
     THRESHOLD_CLEARED = "threshold_cleared"
     SERVICE_IMPACT = "service_impact"
     SERVICE_RESTORED = "service_restored"
+    MITIGATION_APPLIED = "mitigation_applied"
 
 
 class Event(BaseModel):

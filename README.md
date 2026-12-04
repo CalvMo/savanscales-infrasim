@@ -11,7 +11,7 @@ python -m venv .venv
 .\.venv\Scripts\python -m pip install -e ".[dev]"
 .\.venv\Scripts\infrasim serve          # dashboard at http://127.0.0.1:8000
 .\.venv\Scripts\infrasim run db-primary-outage   # headless: events + service impact table
-.\.venv\Scripts\python -m pytest        # 81 tests
+.\.venv\Scripts\python -m pytest        # 98 tests
 ```
 
 ## Milestone status
@@ -25,12 +25,13 @@ python -m venv .venv
 | M5 | Scenario import/export (JSON; API, CLI, dashboard) | done |
 | M6 | Multi-run comparison charts and deltas | done |
 | M7 | Stochastic fault generators, capacity saturation, retry-storm amplification | done |
+| M8 | Live mitigations (retries, scale-out, load shedding, restart), recorded for replay | done |
 
 Share scenarios: `infrasim export compound-incident -o my.json`, then `infrasim import my.json` (or use the dashboard).
 
 Built-in scenarios: `baseline`, `db-primary-outage`, `core-switch-failure`, `web-tier-memory-leak`,
 `storage-exhaustion-cascade`, `network-degradation`, `compound-incident`, `flash-crowd-overload`,
-`retry-storm`, `random-failures`.
+`retry-storm`, `retry-storm-mitigated`, `random-failures`.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/SCHEMA.md](docs/SCHEMA.md), [docs/ROADMAP.md](docs/ROADMAP.md).
 

@@ -7,6 +7,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field, ValidationError
 
+from ..mitigations.models import MitigationSpec, MitigationType
+
 from ..comparison import ComparisonError, compare_runs, metric_overlay
 from ..domain.impact import simulate_failure
 from ..domain.topology import Topology, TopologyError
@@ -33,7 +35,9 @@ def _status(st: AppState) -> dict:
     e = st.engine
     return {"scenario": e.scenario.name, "status": e.status.value, "sim_time_s": e.now, "duration_s": e.duration,
             "tick_s": e.tick_s, "speed": e.speed, "seed": e.seed, "ticks": len(e.history), "events": len(e.log.events),
-            "active_faults": [i.spec.id for i in e.faults.active()]}
+            "active_faults": [i.spec.id for i in e.faults.active()],
+            "mitigations": len(e.mitigations.instances), "admit_fraction": e.mitigations.admit,
+            "retries_override": e.mitigations.retries_override}
 
 
 # -- scenarios ---------------------------------------------------------------
@@ -191,6 +195,41 @@ def recover(fault_id: str, st: S):
         return _fault_json(st.engine.recover_fault(fault_id))
     except KeyError:
         raise HTTPException(404, "fault not found") from None
+
+
+# -- mitigations ----------------------------------------------------------------
+class MitigationRequest(BaseModel):
+    id: str | None = None
+    type: MitigationType
+    target: str | None = None
+    value: float | None = None
+    delay_s: float = Field(0, ge=0)
+
+
+def _mitigation_json(i) -> dict:
+    return {**i.spec.model_dump(mode="json"), "state": i.state.value, "applied_at": i.applied_at,
+            "description": i.spec.describe()}
+
+
+@router.get("/mitigations")
+def list_mitigations(st: S):
+    return [_mitigation_json(i) for i in st.engine.mitigations.instances.values()]
+
+
+@router.post("/mitigations", status_code=201)
+def apply_mitigation(req: MitigationRequest, st: S):
+    """Apply a mitigation now. It is recorded in the run, so saved runs replay it exactly."""
+    e = st.engine
+    try:
+        spec = MitigationSpec(id=req.id or f"mit-{len(e.mitigations.instances) + 1}", type=req.type, target=req.target,
+                              value=req.value, delay_s=req.delay_s)
+        return _mitigation_json(e.apply_mitigation(spec))
+    except ValidationError as exc:
+        raise HTTPException(422, "; ".join(err["msg"] for err in exc.errors())) from exc
+    except TopologyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 # -- topology & state --------------------------------------------------------------

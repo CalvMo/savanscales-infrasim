@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from ..domain.models import CapacityPolicy, DemandSurge, RetryPolicy, TopologyDefinition
 from ..faults.models import FaultGenerator, FaultSpec
+from ..mitigations.models import MitigationSpec
 
 
 class ScenarioDefinition(BaseModel):
@@ -21,6 +22,7 @@ class ScenarioDefinition(BaseModel):
     demand_surges: list[DemandSurge] = Field(default_factory=list)
     retry_policy: RetryPolicy = Field(default_factory=RetryPolicy)
     capacity_policy: CapacityPolicy = Field(default_factory=CapacityPolicy)
+    mitigations: list[MitigationSpec] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _check(self) -> "ScenarioDefinition":
@@ -35,6 +37,11 @@ class ScenarioDefinition(BaseModel):
             missing = [t for t in g.targets if t not in ids]
             if missing:
                 raise ValueError(f"generator {g.id} targets unknown component {missing[0]}")
+        for m in self.mitigations:
+            if m.target and m.target not in ids:
+                raise ValueError(f"mitigation {m.id} targets unknown component {m.target}")
+        if len({m.id for m in self.mitigations}) != len(self.mitigations):
+            raise ValueError("duplicate mitigation ids")
         if len({g.id for g in self.fault_generators}) != len(self.fault_generators):
             raise ValueError("duplicate generator ids")
         return self

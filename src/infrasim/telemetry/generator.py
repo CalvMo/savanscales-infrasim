@@ -56,6 +56,7 @@ class TelemetryGenerator:
         self.start_s = start_hour * 3600.0
         self.amp = load_amplitude
         self.surges = surges or []
+        self.admit = 1.0  # fraction of traffic admitted at the edge (load-shedding mitigation)
         self._rng = {cid: _stream(seed, cid) for cid in topology.components}
         self._ar = {cid: np.zeros(3) for cid in topology.components}  # smoothed cpu/mem/lat noise
 
@@ -70,7 +71,7 @@ class TelemetryGenerator:
     def sample(self, t: float, impact: ImpactResult, effects: dict[str, FaultEffect],
                load_state: LoadSolution | None = None) -> dict[str, Sample]:
         ls = load_state or LoadSolution.neutral(impact)
-        demand = self.demand(t)
+        demand = self.demand(t) * self.admit
         out: dict[str, Sample] = {}
         response: dict[str, float] = {}
         for cid in self.topology.eval_order:  # dependencies first, for response-time roll-up

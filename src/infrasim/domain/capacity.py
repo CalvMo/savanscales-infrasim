@@ -55,7 +55,8 @@ def shed_fraction(utilization: float) -> float:
 
 
 def solve(topology: Topology, fault_own: dict[str, float], demand: float, retries: int,
-          prev_failure: dict[str, float] | None = None, prev_shed: dict[str, float] | None = None) -> LoadSolution:
+          prev_failure: dict[str, float] | None = None, prev_shed: dict[str, float] | None = None,
+          capacity_scale: dict[str, float] | None = None) -> LoadSolution:
     comps = topology.components
     fail = {c: (prev_failure or {}).get(c, 0.0) for c in comps}
     sat = {c: (prev_shed or {}).get(c, 0.0) for c in comps}
@@ -73,7 +74,8 @@ def solve(topology: Topology, fault_own: dict[str, float], demand: float, retrie
             amp[c] = attempts_factor(fail[c], retries) if live_callers else 1.0
             host_dead = fault_own.get(c, 0.0) >= DOWN_THRESHOLD
             offered[c] = 0.0 if host_dead else demand * impact.load_multiplier[c] * b.throughput_rps * amp[c]
-            util[c] = offered[c] / b.capacity_rps if b.capacity_rps else 0.0
+            cap = b.capacity_rps * (capacity_scale or {}).get(c, 1.0) if b.capacity_rps else 0.0
+            util[c] = offered[c] / cap if cap else 0.0
             target = shed_fraction(util[c])
             new_sat = DAMPING * sat[c] + (1 - DAMPING) * target
             new_fail = DAMPING * fail[c] + (1 - DAMPING) * impact.effective[c]

@@ -61,3 +61,17 @@ topology change.
 `/api/faults` (+`/{id}/recover`), `/api/mitigations` (GET list, POST apply now), `/api/autoscaling`, `/api/state`, `/api/topology`, `/api/components/{id}/metrics`, `/api/events`,
 `/api/impact/{id}` (what-if), `/api/services/impact`, `/api/runs` (+`/{id}`, `/events`, `/metrics/{cid}`, `/replay`, `/load`).
 Interactive docs at `/docs`.
+
+## Scheduled reports
+Tables `report_schedules` (name, definition JSON, enabled, next/last run, last_error, run_count) and `generated_reports`
+(schedule_name, fmt, filename, run_ids, size, content BLOB). A `ReportSchedule` names 2-6 scenarios (first = reference), an
+`interval_s`, `formats` (html/md/pdf), optional `component`/`metric`, `keep` (reports retained per schedule; pruning also deletes runs
+only the pruned reports referenced) and `vary_seed` (seed + execution count; default off, so runs are reproducible).
+The server's scheduler thread polls every 5 s and runs due schedules; the next run is one interval after the previous one *finished*.
+A failing job records `last_error` and is retried at the next interval without affecting other schedules.
+
+* `GET/POST /api/schedules` (POST creates or replaces; 422 for unknown scenarios), `POST /api/schedules/{name}/run`,
+  `POST /api/schedules/{name}/enabled?value=bool`, `DELETE /api/schedules/{name}`.
+* `GET /api/reports[?schedule=name]`, `GET /api/reports/{id}/download`.
+* CLI: `infrasim run-schedules [--name N] [--out-dir DIR] [--db URL]`.
+

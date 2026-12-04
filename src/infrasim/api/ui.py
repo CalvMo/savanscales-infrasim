@@ -15,6 +15,7 @@ from ..events.models import Severity
 from ..domain.topology import TopologyError
 from ..faults.models import FaultSpec, FaultType
 from ..mitigations.models import MitigationSpec, MitigationType
+from ..schedules import ReportSchedule, ScheduleError
 from ..scenarios.io import MAX_BYTES, ScenarioImportError, import_scenario
 from ..telemetry.generator import Sample
 from ..viz import compare as cmpfig
@@ -172,3 +173,53 @@ def compare(request: Request, run: list[int] = Query(default=[]), component: str
     return templates.TemplateResponse(request, "partials/compare.html", {
         **ctx, "cmp": cmp, "figs": {k: f.to_json() for k, f in figs.items()}, "components": comps,
         "component": component, "metric": metric, "run_ids": [r.id for r in cmp.runs]})
+
+
+def _schedules_view(request: Request, message: str = "", ok: bool = True):
+    st = _st(request)
+    return templates.TemplateResponse(request, "partials/schedules.html", {
+        "request": request, "schedules": st.repo.list_schedules(), "reports": st.repo.list_reports()[:12],
+        "scenarios": [s.name for s in st.repo.list_scenarios()], "message": message, "ok": ok})
+
+
+@router.get("/ui/schedules", response_class=HTMLResponse)
+def schedules(request: Request):
+    return _schedules_view(request)
+
+
+@router.post("/ui/schedules", response_class=HTMLResponse)
+async def create_schedule(request: Request):
+    form = await request.form()
+    try:
+        sched = ReportSchedule(name=str(form.get("name", "")).strip(), scenarios=form.getlist("scenarios"),
+                               interval_s=float(form.get("interval_min") or 60) * 60, formats=form.getlist("formats") or ["html"],
+                               keep=int(form.get("keep") or 10))
+        _st(request).scheduler.upsert(sched)
+        msg, ok = f"Schedule '{sched.name}' saved; first run in {sched.interval_s / 60:g} min", True
+    except (ValidationError, ScheduleError, ValueError) as exc:
+        msg, ok = (exc.errors()[0]["msg"] if isinstance(exc, ValidationError) else str(exc)), False
+    return _schedules_view(request, msg, ok)
+
+
+@router.post("/ui/schedules/{name}/{action}", response_class=HTMLResponse)
+def schedule_action(name: str, action: str, request: Request):
+    st = _st(request)
+    msg, ok = "", True
+    try:
+        match action:
+            case "run":
+                st.scheduler.run_now(name)
+                msg = f"'{name}' ran; reports generated"
+            case "toggle":
+                row = st.repo.get_schedule(name)
+                st.scheduler.set_enabled(name, not row.enabled)
+            case "delete":
+                st.repo.delete_schedule(name)
+            case _:
+                raise HTTPException(404, "unknown action")
+    except KeyError:
+        msg, ok = "schedule not found", False
+    except ScheduleError as exc:
+        msg, ok = str(exc), False
+    return _schedules_view(request, msg, ok)
+

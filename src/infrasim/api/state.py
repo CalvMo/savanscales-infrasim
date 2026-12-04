@@ -8,6 +8,7 @@ from ..engine.simulation import SimulationEngine
 from ..persistence.db import Repository
 from ..scenarios.library import builtin_scenarios
 from ..scenarios.models import ScenarioDefinition
+from ..schedules import ReportScheduler
 
 
 class AppState:
@@ -16,6 +17,7 @@ class AppState:
         for sc in builtin_scenarios().values():
             if self.repo.get_scenario(sc.name) is None:
                 self.repo.save_scenario(sc)
+        self.scheduler = ReportScheduler(self.repo)
         self._lock = threading.Lock()
         self.runner: SimulationRunner | None = None
         self.load(default_scenario)
@@ -38,5 +40,6 @@ class AppState:
             return self.runner.engine
 
     def shutdown(self) -> None:
+        self.scheduler.stop()
         if self.runner:
             self.runner.stop()

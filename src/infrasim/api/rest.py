@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, ValidationError
 from ..mitigations.models import MitigationSpec, MitigationType
 
 from ..report import build_report
+from ..schedules import ReportSchedule, ScheduleError
 from ..comparison import ComparisonError, compare_runs, metric_overlay
 from ..domain.impact import simulate_failure
 from ..domain.topology import Topology, TopologyError
@@ -339,6 +340,73 @@ def compare_report(st: S, ids: str, format: str = "html", component: str | None 
     ext = format
     return Response(content, media_type=f"{media}; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="infrasim-comparison.{ext}"'})
+
+
+def _schedule_json(row) -> dict:
+    return {**row.definition, "next_run_at": row.next_run_at.isoformat() if row.next_run_at else None,
+            "last_run_at": row.last_run_at.isoformat() if row.last_run_at else None, "last_error": row.last_error,
+            "run_count": row.run_count, "enabled": row.enabled}
+
+
+def _report_json(r) -> dict:
+    return {"id": r.id, "schedule": r.schedule_name, "format": r.fmt, "filename": r.filename, "run_ids": r.run_ids,
+            "size_bytes": r.size, "created_at": r.created_at.isoformat()}
+
+
+@router.get("/schedules")
+def schedules(st: S):
+    return [_schedule_json(r) for r in st.repo.list_schedules()]
+
+
+@router.post("/schedules", status_code=201)
+def upsert_schedule(sched: ReportSchedule, st: S):
+    """Create or replace a schedule; its next run is one interval from now."""
+    try:
+        st.scheduler.upsert(sched)
+    except ScheduleError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return _schedule_json(st.repo.get_schedule(sched.name))
+
+
+@router.post("/schedules/{name}/run")
+def run_schedule(name: str, st: S):
+    """Execute the schedule now (synchronously) and return the generated reports."""
+    try:
+        ids = st.scheduler.run_now(name)
+    except KeyError:
+        raise HTTPException(404, "schedule not found") from None
+    except ScheduleError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return [_report_json(st.repo.get_report(i)) for i in ids]
+
+
+@router.post("/schedules/{name}/enabled")
+def schedule_enabled(name: str, st: S, value: bool):
+    try:
+        st.scheduler.set_enabled(name, value)
+    except KeyError:
+        raise HTTPException(404, "schedule not found") from None
+    return _schedule_json(st.repo.get_schedule(name))
+
+
+@router.delete("/schedules/{name}", status_code=204)
+def delete_schedule(name: str, st: S):
+    if not st.repo.delete_schedule(name):
+        raise HTTPException(404, "schedule not found")
+
+
+@router.get("/reports")
+def reports(st: S, schedule: str | None = None):
+    return [_report_json(r) for r in st.repo.list_reports(schedule)]
+
+
+@router.get("/reports/{report_id}/download")
+def download_report(report_id: int, st: S):
+    r = st.repo.get_report(report_id)
+    if r is None:
+        raise HTTPException(404, "report not found")
+    media = {"html": "text/html; charset=utf-8", "md": "text/markdown; charset=utf-8", "pdf": "application/pdf"}[r.fmt]
+    return Response(r.content, media_type=media, headers={"Content-Disposition": f'attachment; filename="{r.filename}"'})
 
 
 @router.get("/runs/{run_id}")

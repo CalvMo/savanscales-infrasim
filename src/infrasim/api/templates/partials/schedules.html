@@ -1,0 +1,25 @@
+<table><tr><th>Name</th><th>Scenarios (first = reference)</th><th>Every</th><th>Formats</th><th>Next run</th><th>Last run</th><th>Status</th><th></th></tr>
+{% for s in schedules %}{% set d = s.definition %}<tr>
+<td>{{ s.name }}</td><td>{{ d.scenarios|join(', ') }}</td><td>{{ '%g'|format(d.interval_s/60) }} min</td><td>{{ d.formats|join(', ') }}</td>
+<td class="mut">{{ s.next_run_at.strftime('%H:%M:%S') if s.next_run_at else 'paused' }}</td>
+<td class="mut">{{ s.last_run_at.strftime('%H:%M:%S') if s.last_run_at else '-' }} ({{ s.run_count }})</td>
+<td>{% if s.last_error %}<span class="sev-3">{{ s.last_error }}</span>{% elif not s.enabled %}<span class="mut">paused</span>{% else %}ok{% endif %}</td>
+<td><button hx-post="/ui/schedules/{{ s.name }}/run" hx-target="#sched" hx-swap="innerHTML">Run now</button>
+<button hx-post="/ui/schedules/{{ s.name }}/toggle" hx-target="#sched" hx-swap="innerHTML">{{ 'Pause' if s.enabled else 'Resume' }}</button>
+<button hx-post="/ui/schedules/{{ s.name }}/delete" hx-target="#sched" hx-swap="innerHTML" hx-confirm="Delete schedule and its reports?">Delete</button></td></tr>
+{% else %}<tr><td colspan="8" class="mut">No schedules yet.</td></tr>{% endfor %}</table>
+<form hx-post="/ui/schedules" hx-target="#sched" hx-swap="innerHTML" style="margin-top:10px">
+ <input name="name" placeholder="name" required pattern="[A-Za-z0-9_.\-]+" size="14">
+ <select name="scenarios" multiple size="3" title="Pick 2-6 scenarios (ctrl-click). The topmost selected one is the reference." required>
+  {% for n in scenarios %}<option>{{ n }}</option>{% endfor %}</select>
+ <label>every <input name="interval_min" type="number" min="0.02" step="any" value="60" style="width:70px"> min</label>
+ <label>keep <input name="keep" type="number" min="1" max="500" value="10" style="width:56px"></label>
+ <label><input type="checkbox" name="formats" value="html" checked> html</label>
+ <label><input type="checkbox" name="formats" value="md"> md</label>
+ <label><input type="checkbox" name="formats" value="pdf"> pdf</label>
+ <button class="primary">Add schedule</button>
+ {% if message %}<span class="{{ 'mut' if ok else 'sev-3' }}">{{ message }}</span>{% endif %}</form>
+{% if reports %}<h2 style="margin-top:12px">Generated reports</h2>
+<table><tr><th>#</th><th>Schedule</th><th>File</th><th>Size</th><th>Created</th><th>Runs</th></tr>
+{% for r in reports %}<tr><td>{{ r.id }}</td><td>{{ r.schedule_name }}</td><td><a href="/api/reports/{{ r.id }}/download">{{ r.filename }}</a></td>
+<td class="mut">{{ '%.0f'|format(r.size/1024) }} KB</td><td class="mut">{{ r.created_at.strftime('%Y-%m-%d %H:%M:%S') }}</td><td class="mut">{{ r.run_ids|join(', ') }}</td></tr>{% endfor %}</table>{% endif %}

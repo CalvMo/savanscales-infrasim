@@ -5,8 +5,8 @@ import hashlib
 import json
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Float, ForeignKey, Index, Integer, String, Text, create_engine, delete, inspect, select, text
-from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
+from sqlalchemy import JSON, Boolean, Float, LargeBinary, ForeignKey, Index, Integer, String, Text, create_engine, delete, inspect, select, text
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, defer, mapped_column, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from ..engine.analysis import service_impacts
@@ -82,6 +82,30 @@ class EventRow(Base):
     message: Mapped[str] = mapped_column(Text)
     components: Mapped[list] = mapped_column(JSON)
     fault_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+class ScheduleRow(Base):
+    __tablename__ = "report_schedules"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(64), unique=True)
+    definition: Mapped[dict] = mapped_column(JSON)  # ReportSchedule fields
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    next_run_at: Mapped[datetime | None] = mapped_column(nullable=True)
+    last_run_at: Mapped[datetime | None] = mapped_column(nullable=True)
+    last_error: Mapped[str] = mapped_column(Text, default="")
+    run_count: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class ReportRow(Base):
+    __tablename__ = "generated_reports"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    schedule_name: Mapped[str] = mapped_column(String(64), index=True)
+    fmt: Mapped[str] = mapped_column(String(8))
+    filename: Mapped[str] = mapped_column(String(160))
+    run_ids: Mapped[list] = mapped_column(JSON)
+    size: Mapped[int] = mapped_column(Integer, default=0)
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = mapped_column(default=_now)
 
 
 def checksum_of(engine: SimulationEngine) -> str:
@@ -203,6 +227,68 @@ class Repository:
             rows = s.scalars(select(EventRow).where(EventRow.run_id == run_id).order_by(EventRow.seq))
             return [Event(seq=r.seq, ts=r.ts, severity=Severity(r.severity), type=EventType(r.type), source=r.source,
                           message=r.message, components=r.components, fault_id=r.fault_id) for r in rows]
+
+    # -- report schedules and generated reports ---------------------------------
+    def save_schedule(self, name: str, definition: dict, enabled: bool, next_run_at: datetime | None) -> None:
+        with self.session() as s, s.begin():
+            row = s.scalar(select(ScheduleRow).where(ScheduleRow.name == name))
+            if row is None:
+                row = ScheduleRow(name=name, run_count=0)
+                s.add(row)
+            row.definition, row.enabled, row.next_run_at = definition, enabled, next_run_at
+
+    def get_schedule(self, name: str) -> ScheduleRow | None:
+        with self.session() as s:
+            return s.scalar(select(ScheduleRow).where(ScheduleRow.name == name))
+
+    def list_schedules(self) -> list[ScheduleRow]:
+        with self.session() as s:
+            return list(s.scalars(select(ScheduleRow).order_by(ScheduleRow.name)))
+
+    def update_schedule(self, name: str, **fields) -> None:
+        with self.session() as s, s.begin():
+            row = s.scalar(select(ScheduleRow).where(ScheduleRow.name == name))
+            if row is not None:
+                for k, v in fields.items():
+                    setattr(row, k, v)
+
+    def delete_schedule(self, name: str) -> bool:
+        with self.session() as s, s.begin():
+            s.execute(delete(ReportRow).where(ReportRow.schedule_name == name))
+            return s.execute(delete(ScheduleRow).where(ScheduleRow.name == name)).rowcount > 0
+
+    def add_report(self, schedule_name: str, fmt: str, filename: str, run_ids: list[int], content: bytes) -> int:
+        with self.session() as s, s.begin():
+            row = ReportRow(schedule_name=schedule_name, fmt=fmt, filename=filename, run_ids=run_ids, size=len(content), content=content)
+            s.add(row)
+            s.flush()
+            return row.id
+
+    def list_reports(self, schedule_name: str | None = None) -> list[ReportRow]:
+        """Newest first; the (large) content column is not loaded - use get_report for that."""
+        with self.session() as s:
+            q = select(ReportRow).options(defer(ReportRow.content)).order_by(ReportRow.id.desc())
+            if schedule_name:
+                q = q.where(ReportRow.schedule_name == schedule_name)
+            return list(s.scalars(q))
+
+    def get_report(self, report_id: int) -> ReportRow | None:
+        with self.session() as s:
+            return s.get(ReportRow, report_id)
+
+    def prune_reports(self, schedule_name: str, keep: int) -> list[int]:
+        """Drop all but the newest `keep` reports (and runs only they referenced); returns deleted run ids."""
+        reports = self.list_reports(schedule_name)
+        old, kept = reports[keep:], reports[:keep]
+        if not old:
+            return []
+        with self.session() as s, s.begin():
+            s.execute(delete(ReportRow).where(ReportRow.id.in_([r.id for r in old])))
+        live = {rid for r in kept for rid in r.run_ids}
+        gone = sorted({rid for r in old for rid in r.run_ids} - live)
+        for rid in gone:
+            self.delete_run(rid)
+        return gone
 
     def replay(self, run_id: int) -> tuple[SimulationEngine, bool]:
         """Re-execute a stored run to completion; returns (engine, identical-to-original)."""

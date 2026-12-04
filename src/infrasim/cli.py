@@ -31,12 +31,37 @@ def main(argv: list[str] | None = None) -> None:
     rp.add_argument("--metric", default="response_ms")
     rp.add_argument("--offline", action="store_true", help="embed plotly.js so the HTML works without internet")
     rp.add_argument("--db", default="sqlite:///infrasim.db")
+    rs = sub.add_parser("run-schedules", help="run due report schedules once (cron-friendly), or one by name; optionally write files")
+    rs.add_argument("--name", help="run this schedule now regardless of its timer")
+    rs.add_argument("--out-dir", help="also write the generated reports into this directory")
+    rs.add_argument("--db", default="sqlite:///infrasim.db")
     a = p.parse_args(argv)
 
     from .scenarios.library import builtin_scenarios
     if a.cmd == "list":
         for sc in builtin_scenarios().values():
             print(f"{sc.name:30s} {sc.description}")
+    elif a.cmd == "run-schedules":
+        from pathlib import Path
+        from .persistence.db import Repository
+        from .schedules import ReportScheduler, ScheduleError
+        repo = Repository(a.db)
+        sch = ReportScheduler(repo)
+        try:
+            done = {a.name: sch.run_now(a.name)} if a.name else sch.run_due()
+        except KeyError:
+            p.error(f"unknown schedule '{a.name}'")
+        except ScheduleError as exc:
+            p.error(str(exc))
+        for name, ids in done.items():
+            for rid in ids:
+                rep = repo.get_report(rid)
+                if a.out_dir:
+                    Path(a.out_dir).mkdir(parents=True, exist_ok=True)
+                    (Path(a.out_dir) / rep.filename).write_bytes(rep.content)
+                print(f"{name}: report #{rid} {rep.filename} ({rep.size} bytes)")
+        if not done:
+            print("no schedules due")
     elif a.cmd == "report":
         from .comparison import ComparisonError
         from .persistence.db import Repository

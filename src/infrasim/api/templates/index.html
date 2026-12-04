@@ -44,6 +44,8 @@ table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:4px 6px;
   <div hx-get="/ui/scenarios" hx-trigger="load" hx-swap="innerHTML"></div></section>
  <section class="card c12"><h2>Saved runs</h2>
   <div hx-get="/ui/runs" hx-trigger="load, runsChanged from:body" hx-swap="innerHTML"></div></section>
+ <section class="card c12"><h2>Scheduled reports <span class="mut">(run scenarios on an interval and keep a comparison report)</span></h2>
+  <div hx-get="/ui/schedules" hx-trigger="load, every 15s [!document.querySelector('#sched :focus')]" hx-swap="innerHTML" id="sched"></div></section>
  <section class="card c12"><h2>Run comparison <span class="mut">(tick two or more saved runs; the oldest is the reference)</span></h2>
   <div id="compare-out" class="mut">Select runs above and press Compare.</div></section>
 </main>

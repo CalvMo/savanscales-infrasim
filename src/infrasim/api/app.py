@@ -9,15 +9,18 @@ from . import rest, ui
 from .state import AppState
 
 
-def create_app(db_url: str = "sqlite:///infrasim.db", default_scenario: str = "db-primary-outage") -> FastAPI:
+def create_app(db_url: str = "sqlite:///infrasim.db", default_scenario: str = "db-primary-outage",
+               scheduler: bool = True) -> FastAPI:
     state = AppState(db_url, default_scenario)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
+        if scheduler:
+            state.scheduler.start()
         yield
         state.shutdown()
 
-    app = FastAPI(title="InfraSim", version="0.4.0", lifespan=lifespan)
+    app = FastAPI(title="InfraSim", version="0.5.0", lifespan=lifespan)
     app.state.sim = state
     app.include_router(rest.router, prefix="/api")
     app.include_router(ui.router)

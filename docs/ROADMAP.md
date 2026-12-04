@@ -13,5 +13,7 @@ Each milestone shipped with tests and doc updates.
 7. **M7 – Stochastic faults, saturation, retry storms** ✔ MTBF/MTTR generators, capacity model with overload crashes and demand surges, metastable retry amplification. `tests/test_fault_generators.py`, `tests/test_capacity_retry.py`
 8. **M8 – Live mitigations** ✔ set_retries / scale_out / shed_load / restart, scripted or applied live, recorded for exact replay. `tests/test_mitigations.py`
 
-Possible next steps: autoscaling policies (mitigations triggered by rules), per-dependency retry settings, correlated
+9. **M9 – Rule-triggered autoscaling** ✔ threshold policies with lag, cooldown, hysteresis; regenerated on replay. `tests/test_autoscaling.py`
+
+Possible next steps: scheduled/predictive scaling, per-dependency retry settings, correlated
 failures (shared power/rack domains).

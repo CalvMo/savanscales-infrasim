@@ -8,6 +8,7 @@
 | `faults` | `FaultSpec`, `effect_at` (time profile of each fault type), `FaultManager` (SimPy lifecycle: scheduled → active → recovering → resolved) | domain, events |
 | `telemetry` | `TelemetryGenerator`: per-component seeded RNG, diurnal demand, queueing latency, response-time roll-up | domain, faults |
 | `events` | `Event`, `Severity`, `EventLog` | – |
+| `autoscaling` | `AutoscalePolicy` (threshold rules) and `Autoscaler` (evaluates them each tick, issues scale mitigations) | mitigations, telemetry |
 | `mitigations` | `MitigationSpec` and `MitigationManager`: operator/scripted actions applied by SimPy processes at exact times | domain, faults, events |
 | `scenarios` | `ScenarioDefinition` (topology + faults + seed + timing), reference enterprise topology, built-in scenarios | domain, faults |
 | `engine` | `SimulationEngine` (clock + tick pipeline), `SimulationRunner` (real-time pacing thread), `analysis.service_impacts` | all above |
@@ -99,6 +100,22 @@ Breaking the loop needs `set_retries`, `scale_out` or `shed_load`.
 Live mitigations take effect 1 ms after the current instant and are appended to the run's mitigation list, so a saved run
 snapshot contains the complete operator timeline and replays exactly. Restart outages are engine-generated (`auto-restart-*`)
 and regenerated on replay rather than stored.
+
+## Autoscaling (`autoscaling/`)
+
+Scenario `autoscaling: [{id, targets | kinds, metric, scale_out_above, scale_in_below, out_for_s, in_for_s, step, min_scale, max_scale, provision_s, cooldown_s}]`.
+After each tick the autoscaler checks every target's metric (`utilization_pct` by default; `cpu_pct`, `response_ms`, `error_pct`, `memory_pct` also allowed):
+
+* **Scale out** when the metric stays above `scale_out_above` for `out_for_s`: capacity factor `+step` (replicas), capped at `max_scale`,
+  effective after `provision_s` (linear ramp - the lag during which the system is still overloaded).
+* **Scale in** when it stays below `scale_in_below` for `in_for_s` (much longer by default, to avoid flapping): `-step`, floored at `min_scale`, immediate.
+* **Cooldown** `cooldown_s` between actions on the same target; hysteresis is enforced (`scale_in_below < scale_out_above`).
+
+Decisions are issued as `scale_out` mitigations with ids `auto-scale-*` and logged as `autoscale` events explaining the trigger.
+They are a pure function of the telemetry, so replay regenerates them: run snapshots store the policies and any *manual*
+mitigations, never the generated actions. Manual and automatic scaling coexist (the autoscaler steps from the desired capacity the
+target is heading to). The `capacity_scale` metric records the factor over time. `GET /api/autoscaling` reports policies, per-target
+scale-out/in counts and current factors; the dashboard header shows a chip for every scaled component.
 
 ## Technology notes
 

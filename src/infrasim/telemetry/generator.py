@@ -38,9 +38,10 @@ class Sample:
     status: HealthStatus
     utilization_pct: float = 0.0   # offered load / capacity (can exceed 100)
     retry_factor: float = 1.0      # request amplification from client retries
+    capacity_scale: float = 1.0    # replicas / capacity factor applied by scaling mitigations
 
     METRICS = ("cpu_pct", "memory_pct", "disk_pct", "network_mbps", "latency_ms",
-               "throughput_rps", "response_ms", "error_pct", "impairment", "utilization_pct", "retry_factor")
+               "throughput_rps", "response_ms", "error_pct", "impairment", "utilization_pct", "retry_factor", "capacity_scale")
 
 
 def _stream(seed: int, cid: str) -> np.random.Generator:
@@ -135,6 +136,7 @@ class TelemetryGenerator:
                 throughput_rps=max(0.0, tput), response_ms=resp, error_pct=_clip(err, 0, 100),
                 impairment=eff, status=impact.status[cid],
                 utilization_pct=100.0 * util, retry_factor=amp,
+                capacity_scale=ls.capacity_scale.get(cid, 1.0),
             )
         return out
 

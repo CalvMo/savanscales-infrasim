@@ -6,6 +6,9 @@ from enum import StrEnum
 from pydantic import BaseModel, Field, model_validator
 
 
+AUTO_PREFIX = "auto-"  # ids of engine-generated faults/mitigations: regenerated on replay, never stored
+
+
 class MitigationType(StrEnum):
     SET_RETRIES = "set_retries"   # value = max retries (0 = circuit breaker open)
     SCALE_OUT = "scale_out"       # target capacity x value, provisioned over delay_s

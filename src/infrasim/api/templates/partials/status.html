@@ -31,6 +31,7 @@
   <select name="target"><option value="">(no target)</option>{% for c in components %}<option>{{ c }}</option>{% endfor %}</select>
   <input name="value" type="number" step="any" placeholder="value" style="width:70px">
   <input name="delay_s" type="number" min="0" placeholder="delay s" style="width:78px"><button>Apply</button></form>
- {% for m in e.mitigations.instances.values() %}<span class="pill healthy" title="{{ m.spec.describe() }}">{{ m.spec.id }} · {{ m.spec.type.value }}{{ ' @' ~ '%.0f'|format(m.spec.at_s/60) ~ 'm' if m.state.value == 'scheduled' }}</span>{% endfor %}
+ {% for m in e.mitigations.instances.values() if not m.spec.id.startswith('auto-') %}<span class="pill healthy" title="{{ m.spec.describe() }}">{{ m.spec.id }} · {{ m.spec.type.value }}{{ ' @' ~ '%.0f'|format(m.spec.at_s/60) ~ 'm' if m.state.value == 'scheduled' }}</span>{% endfor %}
+ {% for c, v in e.mitigations.capacity_scale(e.now).items() if v != 1 %}<span class="pill degraded" title="capacity factor">{{ c }} x{{ '%.1f'|format(v) }}</span>{% endfor %}
  {% if error %}<span class="sev-3">{{ error }}</span>{% endif %}
 </div>

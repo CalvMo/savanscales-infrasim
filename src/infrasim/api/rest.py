@@ -232,6 +232,16 @@ def apply_mitigation(req: MitigationRequest, st: S):
         raise HTTPException(409, str(exc)) from exc
 
 
+# -- autoscaling ------------------------------------------------------------------
+@router.get("/autoscaling")
+def autoscaling(st: S):
+    """Policies, per-target action counts and the current capacity factor of every scaled component."""
+    e = st.engine
+    return {"policies": [p.model_dump(mode="json") for p in e.scenario.autoscaling],
+            "targets": e.autoscaler.summary(),
+            "capacity_scale": {c: round(v, 3) for c, v in e.mitigations.capacity_scale(e.now).items()}}
+
+
 # -- topology & state --------------------------------------------------------------
 @router.get("/topology")
 def topology(st: S):

@@ -11,11 +11,11 @@ from ..events.log import EventLog
 from ..events.models import EventType, Severity
 from ..faults.manager import FaultManager, FaultState
 from ..faults.models import FaultSpec, FaultType
-from .models import MitigationSpec, MitigationType
+from .models import AUTO_PREFIX, MitigationSpec, MitigationType
 
 RESTART_DOWNTIME_S = 60.0
 RESTART_WARMUP_S = 120.0
-AUTO_RESTART_PREFIX = "auto-restart-"  # engine-generated outage: regenerated on replay, never stored
+AUTO_RESTART_PREFIX = AUTO_PREFIX + "restart-"
 
 
 class MitigationState(StrEnum):
@@ -71,8 +71,9 @@ class MitigationManager:
             case MitigationType.RESTART:
                 self._restart(spec.target, spec.delay_s or RESTART_DOWNTIME_S, now)
         inst.state, inst.applied_at = MitigationState.APPLIED, now
-        self.log.emit(now, Severity.INFO, EventType.MITIGATION_APPLIED, spec.target or "operator",
-                      f"Mitigation {spec.id}: {spec.describe()}", [spec.target] if spec.target else [])
+        if not spec.id.startswith(AUTO_PREFIX):  # the autoscaler logs its own, more informative event
+            self.log.emit(now, Severity.INFO, EventType.MITIGATION_APPLIED, spec.target or "operator",
+                          f"Mitigation {spec.id}: {spec.describe()}", [spec.target] if spec.target else [])
 
     def _restart(self, target: str, downtime: float, now: float) -> None:
         for inst in list(self.faults.instances.values()):
@@ -93,6 +94,10 @@ class MitigationManager:
         t0, delay, frm, to = self._scale[target]
         r = 1.0 if delay == 0 else min(1.0, max(0.0, (t - t0) / delay))
         return frm + (to - frm) * r
+
+    def desired_scale(self, target: str) -> float:
+        """Capacity factor the target is heading towards (equals the current one when no ramp is pending)."""
+        return self._scale[target][3] if target in self._scale else 1.0
 
     def capacity_scale(self, t: float) -> dict[str, float]:
         return {c: self._scale_now(c, t) for c in self._scale}

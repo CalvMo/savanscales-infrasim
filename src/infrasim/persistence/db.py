@@ -66,6 +66,7 @@ class MetricRow(Base):
     status: Mapped[str] = mapped_column(String(10))
     utilization_pct: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
     retry_factor: Mapped[float] = mapped_column(Float, default=1.0, server_default="1")
+    capacity_scale: Mapped[float] = mapped_column(Float, default=1.0, server_default="1")
     __table_args__ = (Index("ix_metric_run_comp_ts", "run_id", "component_id", "ts"),)
 
 
@@ -101,7 +102,7 @@ def scenario_snapshot(engine: SimulationEngine) -> ScenarioDefinition:
     # Stochastic generators are already expanded into concrete faults, and overload crashes
     # re-occur deterministically on replay, so neither generators nor auto faults are stored.
     specs = [i.spec for i in engine.faults.instances.values() if not i.spec.id.startswith(AUTO_PREFIX)]
-    mitigations = [i.spec for i in engine.mitigations.instances.values()]
+    mitigations = [i.spec for i in engine.mitigations.instances.values() if not i.spec.id.startswith(AUTO_PREFIX)]
     return engine.scenario.model_copy(update={"faults": specs, "fault_generators": [], "mitigations": mitigations,
                                               "seed": engine.seed})
 
@@ -121,7 +122,7 @@ class Repository:
     def _add_missing_columns(self) -> None:
         """Lightweight migration: databases created by older versions lack the newer metric columns."""
         have = {c["name"] for c in inspect(self.engine).get_columns("metric_samples")}
-        wanted = {"utilization_pct": "0", "retry_factor": "1"}
+        wanted = {"utilization_pct": "0", "retry_factor": "1", "capacity_scale": "1"}
         with self.engine.begin() as conn:
             for col, default in wanted.items():
                 if col not in have:
@@ -168,7 +169,8 @@ class Repository:
                  "memory_pct": sm.memory_pct, "disk_pct": sm.disk_pct, "network_mbps": sm.network_mbps,
                  "latency_ms": sm.latency_ms, "throughput_rps": sm.throughput_rps, "response_ms": sm.response_ms,
                  "error_pct": sm.error_pct, "impairment": sm.impairment, "status": sm.status.value,
-                 "utilization_pct": sm.utilization_pct, "retry_factor": sm.retry_factor}
+                 "utilization_pct": sm.utilization_pct, "retry_factor": sm.retry_factor,
+                 "capacity_scale": sm.capacity_scale}
                 for tk in engine.history for sm in tk.samples.values()])
             if engine.log.events:
                 s.execute(EventRow.__table__.insert(), [

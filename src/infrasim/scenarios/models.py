@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field, model_validator
 
+from ..autoscaling.models import AutoscalePolicy
 from ..domain.models import CapacityPolicy, DemandSurge, RetryPolicy, TopologyDefinition
 from ..faults.models import FaultGenerator, FaultSpec
 from ..mitigations.models import MitigationSpec
@@ -23,6 +24,7 @@ class ScenarioDefinition(BaseModel):
     retry_policy: RetryPolicy = Field(default_factory=RetryPolicy)
     capacity_policy: CapacityPolicy = Field(default_factory=CapacityPolicy)
     mitigations: list[MitigationSpec] = Field(default_factory=list)
+    autoscaling: list[AutoscalePolicy] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _check(self) -> "ScenarioDefinition":
@@ -40,6 +42,12 @@ class ScenarioDefinition(BaseModel):
         for m in self.mitigations:
             if m.target and m.target not in ids:
                 raise ValueError(f"mitigation {m.id} targets unknown component {m.target}")
+        for a in self.autoscaling:
+            missing = [t for t in a.targets if t not in ids]
+            if missing:
+                raise ValueError(f"autoscaling policy {a.id} targets unknown component {missing[0]}")
+        if len({a.id for a in self.autoscaling}) != len(self.autoscaling):
+            raise ValueError("duplicate autoscaling policy ids")
         if len({m.id for m in self.mitigations}) != len(self.mitigations):
             raise ValueError("duplicate mitigation ids")
         if len({g.id for g in self.fault_generators}) != len(self.fault_generators):

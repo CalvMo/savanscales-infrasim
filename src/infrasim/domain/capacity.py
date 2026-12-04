@@ -14,7 +14,7 @@ fault persists after the trigger is gone (metastable failure) until retries are 
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .impact import DOWN_THRESHOLD, ImpactResult, propagate
 from .models import DependencyKind
@@ -33,6 +33,7 @@ class LoadSolution:
     utilization: dict[str, float]     # offered / capacity (0 when no capacity limit)
     retry_factor: dict[str, float]    # A, >= 1
     shed: dict[str, float] | None = None  # saturation-induced impairment (warm start for the next tick)
+    capacity_scale: dict[str, float] = field(default_factory=dict)
 
     @classmethod
     def neutral(cls, impact: ImpactResult) -> "LoadSolution":
@@ -86,4 +87,4 @@ def solve(topology: Topology, fault_own: dict[str, float], demand: float, retrie
     sat = {c: (v if v >= 0.005 else 0.0) for c, v in sat.items()}  # snap away damping residue
     own = {c: max(fault_own.get(c, 0.0), sat[c]) for c in comps}
     impact = propagate(topology, own)
-    return LoadSolution(impact, offered, util, amp, dict(sat))
+    return LoadSolution(impact, offered, util, amp, dict(sat), dict(capacity_scale or {}))

@@ -30,6 +30,7 @@ class EventType(StrEnum):
     SERVICE_IMPACT = "service_impact"
     SERVICE_RESTORED = "service_restored"
     MITIGATION_APPLIED = "mitigation_applied"
+    AUTOSCALE = "autoscale"
 
 
 class Event(BaseModel):

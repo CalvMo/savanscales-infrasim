@@ -1,6 +1,7 @@
 """Reference enterprise topology and built-in failure scenarios."""
 from __future__ import annotations
 
+from ..autoscaling.models import AutoscalePolicy
 from ..domain.models import (CapacityPolicy, Component, ComponentKind as K, DemandSurge, Dependency, DependencyKind,
                              RetryPolicy, TopologyDefinition)
 from ..faults.models import FaultGenerator, FaultSpec, FaultType
@@ -99,6 +100,14 @@ def builtin_scenarios() -> dict[str, ScenarioDefinition]:
                   "Traffic triples (x3.5) with no autoscaling: tiers saturate, the database crashes under overload, "
                   "restarts into the same load and crash-loops until the surge ends.",
                   [], demand_surges=[DemandSurge(start_s=1200, end_s=3600, multiplier=3.5, ramp_s=600)]),
+        _scenario("flash-crowd-autoscaled",
+                  "The flash-crowd traffic surge, but every tier autoscales: a replica is added when load stays above 75 % "
+                  "(2 min provisioning lag, 2 min cooldown) and removed again after the surge. "
+                  "Compare against `flash-crowd-overload`.",
+                  [], demand_surges=[DemandSurge(start_s=1200, end_s=3600, multiplier=3.5, ramp_s=600)],
+                  autoscaling=[AutoscalePolicy(id="tier", kinds=[K.SERVER, K.APPLICATION, K.DATABASE, K.NETWORK_DEVICE, K.STORAGE], scale_out_above=75,
+                                               scale_in_below=35, out_for_s=60, step=1, max_scale=6, provision_s=120,
+                                               cooldown_s=120, in_for_s=900)]),
         _scenario("retry-storm",
                   "A 20-minute database degradation triggers client retries (x3) that keep the database saturated long "
                   "after the fault is gone (metastable failure) until a circuit breaker disables retries at 75 min.",

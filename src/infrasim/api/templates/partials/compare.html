@@ -1,0 +1,23 @@
+{% if error %}<span class="sev-3">{{ error }}</span>{% else %}
+<form hx-get="/ui/compare" hx-target="#compare-out" hx-swap="innerHTML" hx-trigger="change" style="margin-bottom:8px">
+ {% for id in run_ids %}<input type="hidden" name="run" value="{{ id }}">{% endfor %}
+ <label>Component <select name="component">{% for c in components %}<option {{ 'selected' if c==component }}>{{ c }}</option>{% endfor %}</select></label>
+ <label>Metric <select name="metric">{% for m in metrics %}<option {{ 'selected' if m==metric }}>{{ m }}</option>{% endfor %}</select></label>
+</form>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:12px">
+ <div><h2>Availability</h2><div id="cmp_avail"></div></div>
+ <div><h2>Downtime</h2><div id="cmp_down"></div></div>
+ <div><h2>Lost requests</h2><div id="cmp_lost"></div></div>
+ <div><h2>Metric overlay</h2><div id="cmp_overlay"></div></div>
+</div>
+<table style="margin-top:10px"><tr><th>Service</th><th>Run</th><th>Avail.</th><th>Δ pts</th><th>Down (min)</th><th>Δ min</th><th>Peak ms</th><th>Lost req</th><th>Δ lost</th></tr>
+{% for d in cmp.services %}<tr><td>{{ d.service_id }}</td><td>#{{ d.run_id }}{{ ' (ref)' if d.run_id==cmp.reference.id }}</td>
+<td>{{ '%.1f'|format(d.availability_pct) }}%</td><td>{{ '%+.1f'|format(d.d_availability_pts) }}</td>
+<td>{{ '%.0f'|format(d.downtime_s/60) }}</td><td>{{ '%+.0f'|format(d.d_downtime_s/60) }}</td>
+<td>{{ '%.0f'|format(d.peak_response_ms) }}</td><td>{{ '{:,.0f}'.format(d.lost_requests) }}</td><td>{{ '{:+,.0f}'.format(d.d_lost_requests) }}</td></tr>{% endfor %}</table>
+<script>
+(function(){var F={{ figs|tojson }};
+ for (var id in F){var f=JSON.parse(F[id]);Plotly.react(id,f.data,f.layout,{displayModeBar:false,responsive:true});}
+})();
+</script>
+{% endif %}

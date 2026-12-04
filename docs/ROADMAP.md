@@ -8,6 +8,7 @@ Each milestone shipped with tests and doc updates.
 4. **M4 – API & dashboard** ✔ REST, HTMX dashboard, Plotly topology/metrics/timeline. `tests/test_api.py`
 
 5. **M5 – Scenario import/export** ✔ versioned JSON, API + CLI + dashboard, run-snapshot export. `tests/test_scenario_io.py`
+6. **M6 – Multi-run comparison** ✔ deltas vs reference run, grouped bars, metric overlays. `tests/test_comparison.py`
 
-Possible next steps: multi-run comparison charts, stochastic fault generators
+Possible next steps: stochastic fault generators
 (MTBF/MTTR), capacity-driven saturation faults, retry-storm amplification between tiers.

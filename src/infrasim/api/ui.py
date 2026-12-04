@@ -3,15 +3,18 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Request, UploadFile
+from fastapi import APIRouter, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
+from ..comparison import ComparisonError, compare_runs, metric_overlay
 from ..domain.models import ComponentKind
 from ..engine.analysis import service_impacts
 from ..events.models import Severity
 from ..faults.models import FaultSpec, FaultType
 from ..scenarios.io import MAX_BYTES, ScenarioImportError, import_scenario
+from ..telemetry.generator import Sample
+from ..viz import compare as cmpfig
 from ..viz import figures
 
 router = APIRouter()
@@ -132,3 +135,23 @@ async def import_form(request: Request, file: UploadFile, overwrite: str = ""):
         msg, ok = str(exc), False
     return templates.TemplateResponse(request, "partials/scenarios.html",
                                       {"request": request, "scenarios": st.repo.list_scenarios(), "message": msg, "ok": ok})
+
+
+@router.get("/ui/compare", response_class=HTMLResponse)
+def compare(request: Request, run: list[int] = Query(default=[]), component: str = "", metric: str = "response_ms"):
+    st = _st(request)
+    ctx = {"request": request, "error": "", "metrics": Sample.METRICS}
+    try:
+        cmp = compare_runs(st.repo, sorted(run))  # oldest selected run is the reference
+    except ComparisonError as exc:
+        return templates.TemplateResponse(request, "partials/compare.html", {**ctx, "error": str(exc)})
+    comps = cmp.component_ids()
+    if component not in comps:
+        component = next((s for s in cmp.service_ids() if s in comps), comps[0])
+    series = metric_overlay(st.repo, cmp, component, metric if metric in Sample.METRICS else "response_ms")
+    figs = {"cmp_avail": cmpfig.availability_figure(cmp), "cmp_down": cmpfig.downtime_figure(cmp),
+            "cmp_lost": cmpfig.lost_requests_figure(cmp),
+            "cmp_overlay": cmpfig.overlay_figure(cmp, series, component, metric)}
+    return templates.TemplateResponse(request, "partials/compare.html", {
+        **ctx, "cmp": cmp, "figs": {k: f.to_json() for k, f in figs.items()}, "components": comps,
+        "component": component, "metric": metric, "run_ids": [r.id for r in cmp.runs]})

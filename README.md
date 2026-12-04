@@ -11,7 +11,7 @@ python -m venv .venv
 .\.venv\Scripts\python -m pip install -e ".[dev]"
 .\.venv\Scripts\infrasim serve          # dashboard at http://127.0.0.1:8000
 .\.venv\Scripts\infrasim run db-primary-outage   # headless: events + service impact table
-.\.venv\Scripts\python -m pytest        # 56 tests
+.\.venv\Scripts\python -m pytest        # 61 tests
 ```
 
 ## Milestone status
@@ -23,6 +23,7 @@ python -m venv .venv
 | M3 | Events, recovery simulation, SQLite persistence, scenarios, exact replay | done |
 | M4 | FastAPI REST API, HTMX + Plotly dashboard (topology, metrics, timeline) | done |
 | M5 | Scenario import/export (JSON; API, CLI, dashboard) | done |
+| M6 | Multi-run comparison charts and deltas | done |
 
 Share scenarios: `infrasim export compound-incident -o my.json`, then `infrasim import my.json` (or use the dashboard).
 

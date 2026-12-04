@@ -30,6 +30,15 @@ targeting unknown components, caps files at 5 MB, and never executes anything fr
 * CLI: `infrasim export <name> [-o file]`, `infrasim import <file> [--overwrite]`.
 * Dashboard: "Scenarios" panel with export links and an upload form.
 
+## Run comparison
+
+`GET /api/runs/compare?ids=1,2,3[&component=svc-ordering&metric=response_ms]` compares 2-6 saved runs; the first id
+is the reference. Returns per-service availability, downtime, degraded time, peak response and lost requests for each
+run with deltas against the reference, the components common to all runs, and (optionally) a per-run metric series.
+The dashboard's "Run comparison" panel renders availability, downtime and lost-request bars plus a metric overlay
+for any component/metric. Typical uses: baseline vs incident, same scenario with different seeds, before/after a
+topology change.
+
 ## REST summary
 
 `/api/scenarios` (GET/POST/DELETE), `/api/simulation/{load,start,pause,resume,step,run,reset,speed,save}`,

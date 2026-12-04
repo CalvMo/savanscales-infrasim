@@ -43,6 +43,8 @@ table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:4px 6px;
  <section class="card c12"><h2>Scenarios <span class="mut">(import / export JSON)</span></h2>
   <div hx-get="/ui/scenarios" hx-trigger="load" hx-swap="innerHTML"></div></section>
  <section class="card c12"><h2>Saved runs</h2>
-  <div hx-get="/ui/runs" hx-trigger="load, every 5s, runsChanged from:body" hx-swap="innerHTML"></div></section>
+  <div hx-get="/ui/runs" hx-trigger="load, runsChanged from:body" hx-swap="innerHTML"></div></section>
+ <section class="card c12"><h2>Run comparison <span class="mut">(tick two or more saved runs; the oldest is the reference)</span></h2>
+  <div id="compare-out" class="mut">Select runs above and press Compare.</div></section>
 </main>
 </body></html>

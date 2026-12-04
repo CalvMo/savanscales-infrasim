@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field, ValidationError
 
+from ..comparison import ComparisonError, compare_runs, metric_overlay
 from ..domain.impact import simulate_failure
 from ..domain.topology import Topology, TopologyError
 from ..engine.analysis import service_impacts
@@ -252,6 +253,29 @@ def _run_json(r) -> dict:
 @router.get("/runs")
 def runs(st: S):
     return [_run_json(r) for r in st.repo.list_runs()]
+
+
+def _parse_ids(ids: str) -> list[int]:
+    try:
+        return [int(x) for x in ids.split(",") if x.strip()]
+    except ValueError:
+        raise HTTPException(422, "ids must be comma-separated integers") from None
+
+
+@router.get("/runs/compare")
+def compare(st: S, ids: str, component: str | None = None, metric: str = "response_ms"):
+    """Compare 2-6 saved runs (first id is the reference): per-service deltas, optional metric overlay."""
+    try:
+        cmp = compare_runs(st.repo, _parse_ids(ids))
+        out = cmp.as_dict()
+        out["components"] = cmp.component_ids()
+        if component:
+            series = metric_overlay(st.repo, cmp, component, metric)
+            out["overlay"] = {"component": component, "metric": metric,
+                              "series": {str(rid): {"ts": xs, "values": ys} for rid, (xs, ys) in series.items()}}
+        return out
+    except ComparisonError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 @router.get("/runs/{run_id}")

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
@@ -11,6 +11,7 @@ from ..domain.models import ComponentKind
 from ..engine.analysis import service_impacts
 from ..events.models import Severity
 from ..faults.models import FaultSpec, FaultType
+from ..scenarios.io import MAX_BYTES, ScenarioImportError, import_scenario
 from ..viz import figures
 
 router = APIRouter()
@@ -109,3 +110,25 @@ def events(request: Request, min_severity: int = 0):
 @router.get("/ui/runs", response_class=HTMLResponse)
 def runs(request: Request):
     return templates.TemplateResponse(request, "partials/runs.html", {"request": request, "runs": _st(request).repo.list_runs()})
+
+
+@router.get("/ui/scenarios", response_class=HTMLResponse)
+def scenarios(request: Request, message: str = "", ok: bool = True):
+    return templates.TemplateResponse(request, "partials/scenarios.html",
+                                      {"request": request, "scenarios": _st(request).repo.list_scenarios(), "message": message, "ok": ok})
+
+
+@router.post("/ui/scenarios/import", response_class=HTMLResponse)
+async def import_form(request: Request, file: UploadFile, overwrite: str = ""):
+    st = _st(request)
+    try:
+        sc = import_scenario(await file.read(MAX_BYTES + 1))
+        if st.repo.get_scenario(sc.name) and not overwrite:
+            msg, ok = f"'{sc.name}' already exists - tick overwrite to replace it", False
+        else:
+            st.repo.save_scenario(sc)
+            msg, ok = f"Imported '{sc.name}'", True
+    except ScenarioImportError as exc:
+        msg, ok = str(exc), False
+    return templates.TemplateResponse(request, "partials/scenarios.html",
+                                      {"request": request, "scenarios": st.repo.list_scenarios(), "message": msg, "ok": ok})

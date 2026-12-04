@@ -1,4 +1,4 @@
-<table><tr><th>#</th><th>Scenario</th><th>Seed</th><th>Sim min</th><th>Checksum</th><th>Worst service availability</th></tr>
+<table><tr><th>#</th><th>Scenario</th><th>Seed</th><th>Sim min</th><th>Checksum</th><th>Worst service availability</th><th></th></tr>
 {% for r in runs %}<tr><td>{{ r.id }}</td><td>{{ r.scenario_name }}</td><td>{{ r.seed }}</td><td>{{ '%.0f'|format(r.sim_time/60) }}</td>
-<td class="mut">{{ r.checksum[:12] }}</td><td>{% if r.summary %}{{ '%.1f'|format(r.summary|map(attribute='availability_pct')|min) }}%{% endif %}</td></tr>
-{% else %}<tr><td colspan="6" class="mut">No saved runs. Use "Save run".</td></tr>{% endfor %}</table>
+<td class="mut">{{ r.checksum[:12] }}</td><td>{% if r.summary %}{{ '%.1f'|format(r.summary|map(attribute='availability_pct')|min) }}%{% endif %}</td><td><a href="/api/runs/{{ r.id }}/export">export scenario</a></td></tr>
+{% else %}<tr><td colspan="7" class="mut">No saved runs. Use "Save run".</td></tr>{% endfor %}</table>

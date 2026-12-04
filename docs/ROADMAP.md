@@ -7,5 +7,7 @@ Each milestone shipped with tests and doc updates.
 3. **M3 – Events, recovery, persistence, scenarios** ✔ event log with root cause, warm-up recovery, SQLite, built-in scenarios, exact replay. `tests/test_persistence_scenarios.py`
 4. **M4 – API & dashboard** ✔ REST, HTMX dashboard, Plotly topology/metrics/timeline. `tests/test_api.py`
 
-Possible next steps: scenario import/export UI, multi-run comparison charts, stochastic fault generators
+5. **M5 – Scenario import/export** ✔ versioned JSON, API + CLI + dashboard, run-snapshot export. `tests/test_scenario_io.py`
+
+Possible next steps: multi-run comparison charts, stochastic fault generators
 (MTBF/MTTR), capacity-driven saturation faults, retry-storm amplification between tiers.

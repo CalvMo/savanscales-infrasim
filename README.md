@@ -11,7 +11,7 @@ python -m venv .venv
 .\.venv\Scripts\python -m pip install -e ".[dev]"
 .\.venv\Scripts\infrasim serve          # dashboard at http://127.0.0.1:8000
 .\.venv\Scripts\infrasim run db-primary-outage   # headless: events + service impact table
-.\.venv\Scripts\python -m pytest        # 42 tests
+.\.venv\Scripts\python -m pytest        # 56 tests
 ```
 
 ## Milestone status
@@ -22,6 +22,9 @@ python -m venv .venv
 | M2 | SimPy engine (step/pause/resume/reset/speed), deterministic telemetry, fault injection | done |
 | M3 | Events, recovery simulation, SQLite persistence, scenarios, exact replay | done |
 | M4 | FastAPI REST API, HTMX + Plotly dashboard (topology, metrics, timeline) | done |
+| M5 | Scenario import/export (JSON; API, CLI, dashboard) | done |
+
+Share scenarios: `infrasim export compound-incident -o my.json`, then `infrasim import my.json` (or use the dashboard).
 
 Built-in scenarios: `baseline`, `db-primary-outage`, `core-switch-failure`, `web-tier-memory-leak`,
 `storage-exhaustion-cascade`, `network-degradation`, `compound-incident`.

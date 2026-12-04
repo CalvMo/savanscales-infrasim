@@ -19,6 +19,17 @@ loaded and validated as a unit, and snapshotting keeps old runs replayable after
  "faults": [{"id": "f1", "type": "outage", "target": "db-1", "start_s": 900, "end_s": 2700, "recovery_s": 600}]}
 ```
 
+## Import / export format
+
+Files are versioned envelopes (`format: "infrasim.scenario"`, `version: 1`) around the scenario JSON above; bare
+scenario objects are also accepted on import. Import validates the schema, rejects dependency cycles and faults
+targeting unknown components, caps files at 5 MB, and never executes anything from the file.
+
+* API: `GET /api/scenarios/{name}/export`, `POST /api/scenarios/import?overwrite=` (multipart `file`),
+  `GET /api/runs/{id}/export` (a run's snapshot incl. manually injected faults, as a reusable scenario).
+* CLI: `infrasim export <name> [-o file]`, `infrasim import <file> [--overwrite]`.
+* Dashboard: "Scenarios" panel with export links and an upload form.
+
 ## REST summary
 
 `/api/scenarios` (GET/POST/DELETE), `/api/simulation/{load,start,pause,resume,step,run,reset,speed,save}`,

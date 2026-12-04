@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
+from fastapi.responses import Response
 from pydantic import BaseModel, Field, ValidationError
 
 from ..domain.impact import simulate_failure
@@ -12,6 +13,7 @@ from ..engine.analysis import service_impacts
 from ..engine.simulation import SimulationEngine
 from ..events.models import Severity
 from ..faults.models import FaultSpec
+from ..scenarios.io import MAX_BYTES, ScenarioImportError, export_scenario, filename_for, import_scenario
 from ..scenarios.models import ScenarioDefinition
 from ..telemetry.generator import Sample
 from .state import AppState
@@ -38,6 +40,29 @@ def _status(st: AppState) -> dict:
 def list_scenarios(st: S):
     return [{"name": s.name, "description": s.description, "seed": s.seed, "duration_s": s.duration_s,
              "components": len(s.topology.components), "faults": len(s.faults)} for s in st.repo.list_scenarios()]
+
+
+@router.post("/scenarios/import", status_code=201)
+async def import_scenario_file(file: UploadFile, st: S, overwrite: bool = False):
+    """Import a scenario JSON file (multipart field `file`). 409 if the name exists and overwrite=false."""
+    data = await file.read(MAX_BYTES + 1)
+    try:
+        sc = import_scenario(data)
+    except ScenarioImportError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if st.repo.get_scenario(sc.name) and not overwrite:
+        raise HTTPException(409, f"scenario '{sc.name}' already exists (use overwrite=true)")
+    st.repo.save_scenario(sc)
+    return {"name": sc.name, "components": len(sc.topology.components), "faults": len(sc.faults)}
+
+
+@router.get("/scenarios/{name}/export")
+def export_scenario_file(name: str, st: S):
+    sc = st.repo.get_scenario(name)
+    if sc is None:
+        raise HTTPException(404, "scenario not found")
+    return Response(export_scenario(sc), media_type="application/json",
+                    headers={"Content-Disposition": f'attachment; filename="{filename_for(sc)}.infrasim.json"'})
 
 
 @router.get("/scenarios/{name}")
@@ -255,6 +280,17 @@ def replay(run_id: int, st: S):
     except KeyError:
         raise HTTPException(404, "run not found") from None
     return {"run_id": run_id, "identical": identical, "ticks": len(eng.history)}
+
+
+@router.get("/runs/{run_id}/export")
+def export_run_scenario(run_id: int, st: S):
+    """Export a run's scenario snapshot (including manually injected faults) as a reusable scenario file."""
+    r = st.repo.get_run(run_id)
+    if r is None:
+        raise HTTPException(404, "run not found")
+    sc = ScenarioDefinition.model_validate(r.definition)
+    return Response(export_scenario(sc), media_type="application/json",
+                    headers={"Content-Disposition": f'attachment; filename="{filename_for(sc)}-run{run_id}.infrasim.json"'})
 
 
 @router.post("/runs/{run_id}/load")

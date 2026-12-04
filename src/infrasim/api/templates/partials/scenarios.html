@@ -1,0 +1,7 @@
+<table><tr><th>Name</th><th>Description</th><th>Components</th><th>Faults</th><th></th></tr>
+{% for s in scenarios %}<tr><td>{{ s.name }}</td><td class="mut">{{ s.description }}</td><td>{{ s.topology.components|length }}</td>
+<td>{{ s.faults|length }}</td><td><a href="/api/scenarios/{{ s.name|urlencode }}/export">export</a></td></tr>{% endfor %}</table>
+<form hx-post="/ui/scenarios/import" hx-encoding="multipart/form-data" hx-target="closest div" hx-swap="innerHTML" style="margin-top:10px">
+ <input type="file" name="file" accept=".json,application/json" required>
+ <label><input type="checkbox" name="overwrite" value="1"> overwrite if exists</label><button>Import</button>
+ {% if message %}<span class="{{ 'mut' if ok else 'sev-3' }}">{{ message }}</span>{% endif %}</form>

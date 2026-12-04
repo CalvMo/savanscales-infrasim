@@ -15,12 +15,46 @@ def main(argv: list[str] | None = None) -> None:
     rn.add_argument("scenario")
     rn.add_argument("--seed", type=int)
     sub.add_parser("list", help="list built-in scenarios")
+    ex = sub.add_parser("export", help="write a scenario to a JSON file (stdout if no -o)")
+    ex.add_argument("scenario")
+    ex.add_argument("-o", "--output")
+    ex.add_argument("--db", default="sqlite:///infrasim.db")
+    im = sub.add_parser("import", help="validate a scenario JSON file and add it to the database")
+    im.add_argument("file")
+    im.add_argument("--db", default="sqlite:///infrasim.db")
+    im.add_argument("--overwrite", action="store_true")
     a = p.parse_args(argv)
 
     from .scenarios.library import builtin_scenarios
     if a.cmd == "list":
         for sc in builtin_scenarios().values():
             print(f"{sc.name:30s} {sc.description}")
+    elif a.cmd == "export":
+        from .persistence.db import Repository
+        from .scenarios.io import export_scenario
+        sc = builtin_scenarios().get(a.scenario) or Repository(a.db).get_scenario(a.scenario)
+        if sc is None:
+            p.error(f"unknown scenario '{a.scenario}'")
+        text = export_scenario(sc)
+        if a.output:
+            with open(a.output, "w", encoding="utf-8") as fh:
+                fh.write(text)
+            print(f"wrote {a.output}")
+        else:
+            print(text, end="")
+    elif a.cmd == "import":
+        from .persistence.db import Repository
+        from .scenarios.io import ScenarioImportError, import_scenario
+        try:
+            with open(a.file, "rb") as fh:
+                sc = import_scenario(fh.read())
+        except (OSError, ScenarioImportError) as exc:
+            p.error(str(exc))
+        repo = Repository(a.db)
+        if repo.get_scenario(sc.name) and not a.overwrite:
+            p.error(f"scenario '{sc.name}' already exists (use --overwrite)")
+        repo.save_scenario(sc)
+        print(f"imported '{sc.name}' ({len(sc.topology.components)} components, {len(sc.faults)} faults)")
     elif a.cmd == "run":
         from .engine.analysis import service_impacts
         from .engine.simulation import SimulationEngine

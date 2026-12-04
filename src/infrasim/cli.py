@@ -23,12 +23,32 @@ def main(argv: list[str] | None = None) -> None:
     im.add_argument("file")
     im.add_argument("--db", default="sqlite:///infrasim.db")
     im.add_argument("--overwrite", action="store_true")
+    rp = sub.add_parser("report", help="write a comparison report for 2-6 saved runs (first id is the reference)")
+    rp.add_argument("runs", type=int, nargs="+")
+    rp.add_argument("-o", "--output", help="file to write (default: report.html or report.md)")
+    rp.add_argument("--format", choices=("html", "md"), default="html")
+    rp.add_argument("--component")
+    rp.add_argument("--metric", default="response_ms")
+    rp.add_argument("--offline", action="store_true", help="embed plotly.js so the HTML works without internet")
+    rp.add_argument("--db", default="sqlite:///infrasim.db")
     a = p.parse_args(argv)
 
     from .scenarios.library import builtin_scenarios
     if a.cmd == "list":
         for sc in builtin_scenarios().values():
             print(f"{sc.name:30s} {sc.description}")
+    elif a.cmd == "report":
+        from .comparison import ComparisonError
+        from .persistence.db import Repository
+        from .report import build_report
+        try:
+            content, _ = build_report(Repository(a.db), a.runs, a.format, a.component, a.metric, a.offline)
+        except ComparisonError as exc:
+            p.error(str(exc))
+        out = a.output or f"report.{a.format}"
+        with open(out, "w", encoding="utf-8") as fh:
+            fh.write(content)
+        print(f"wrote {out}")
     elif a.cmd == "export":
         from .persistence.db import Repository
         from .scenarios.io import export_scenario

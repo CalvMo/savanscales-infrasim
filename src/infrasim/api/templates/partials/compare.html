@@ -3,6 +3,7 @@
  {% for id in run_ids %}<input type="hidden" name="run" value="{{ id }}">{% endfor %}
  <label>Component <select name="component">{% for c in components %}<option {{ 'selected' if c==component }}>{{ c }}</option>{% endfor %}</select></label>
  <label>Metric <select name="metric">{% for m in metrics %}<option {{ 'selected' if m==metric }}>{{ m }}</option>{% endfor %}</select></label>
+<span style="margin-left:12px">Report: <a href="/api/runs/compare/report?ids={{ run_ids|join(',') }}&component={{ component }}&metric={{ metric }}">HTML</a> · <a href="/api/runs/compare/report?ids={{ run_ids|join(',') }}&format=md">Markdown</a></span>
 </form>
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:12px">
  <div><h2>Availability</h2><div id="cmp_avail"></div></div>

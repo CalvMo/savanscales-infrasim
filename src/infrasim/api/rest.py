@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from ..mitigations.models import MitigationSpec, MitigationType
 
+from ..report import build_report
 from ..comparison import ComparisonError, compare_runs, metric_overlay
 from ..domain.impact import simulate_failure
 from ..domain.topology import Topology, TopologyError
@@ -325,6 +326,19 @@ def compare(st: S, ids: str, component: str | None = None, metric: str = "respon
         return out
     except ComparisonError as exc:
         raise HTTPException(422, str(exc)) from exc
+
+
+@router.get("/runs/compare/report")
+def compare_report(st: S, ids: str, format: str = "html", component: str | None = None, metric: str = "response_ms",
+                   offline: bool = False):
+    """Downloadable comparison report (html with charts, or md). offline=true embeds plotly.js (~4 MB)."""
+    try:
+        content, media = build_report(st.repo, _parse_ids(ids), format, component, metric, offline)
+    except ComparisonError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    ext = "md" if format == "md" else "html"
+    return Response(content, media_type=f"{media}; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="infrasim-comparison.{ext}"'})
 
 
 @router.get("/runs/{run_id}")

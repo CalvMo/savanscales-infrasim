@@ -4,7 +4,7 @@ Self-contained, deterministic infrastructure simulation: model an enterprise est
 telemetry, inject faults, and measure how failures propagate to applications and business services.
 No authentication, accounts or external secrets; everything runs locally with SQLite.
 
-## Quick start (Windows PowerShell)
+## Quick start 
 
 ```powershell
 python -m venv .venv
